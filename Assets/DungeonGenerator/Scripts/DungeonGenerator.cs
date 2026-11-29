@@ -129,10 +129,8 @@ namespace DungeonGen
                         return false;
                 }
 
-            if (!_grid.IsFree(x, y, w, h) && !_grid.IsFree(x, y, w, h))
-                return false; // chevauche du couloir : on tolère, on nettoie juste
-
-            // Autorisé : on efface ce qui était là et on tamponne la salle
+            // Autorisé (le chevauchement de couloir est toléré) : on efface ce
+            // qui était là et on tamponne la salle
             for (int dy = 0; dy < h; dy++)
                 for (int dx = 0; dx < w; dx++)
                     _grid.Cells[y + dy, x + dx] = CellType.Room;
