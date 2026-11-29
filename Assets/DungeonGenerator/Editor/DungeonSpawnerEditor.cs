@@ -13,6 +13,7 @@ namespace DungeonGen.EditorTools
         private Texture2D _preview;
         private int _lastSeed = int.MinValue;
         private int _lastMaxSize = -1;
+        private int _lastCaveRooms = -1;
 
         public override void OnInspectorGUI()
         {
@@ -26,6 +27,7 @@ namespace DungeonGen.EditorTools
                 spawner.Generate();
                 _lastSeed = spawner.seed;
                 _lastMaxSize = spawner.maxSize;
+                _lastCaveRooms = spawner.caveRooms;
                 _preview = null; // force le recalcul
             }
 
@@ -34,18 +36,21 @@ namespace DungeonGen.EditorTools
                 spawner.RerollSeed();
                 _lastSeed = spawner.seed;
                 _lastMaxSize = spawner.maxSize;
+                _lastCaveRooms = spawner.caveRooms;
                 _preview = null;
             }
 
             if (GUILayout.Button("Effacer")) spawner.Clear();
 
             // Aperçu 2D
-            if (spawner.seed != _lastSeed || spawner.maxSize != _lastMaxSize)
+            if (spawner.seed != _lastSeed || spawner.maxSize != _lastMaxSize ||
+                spawner.caveRooms != _lastCaveRooms)
                 _preview = null;
 
             if (_preview == null && spawner.maxSize >= 8)
                 _preview = RenderPreview(spawner.maxSize, spawner.seed,
-                    spawner.targetRooms, spawner.minCorridorLength, spawner.maxCorridorLength);
+                    spawner.targetRooms, spawner.minCorridorLength, spawner.maxCorridorLength,
+                    spawner.caveRooms);
 
             if (_preview != null)
             {
@@ -56,10 +61,11 @@ namespace DungeonGen.EditorTools
             }
         }
 
-        private Texture2D RenderPreview(int maxSize, int seed, int rooms, int minCorr, int maxCorr)
+        private Texture2D RenderPreview(int maxSize, int seed, int rooms, int minCorr, int maxCorr,
+                                        int caveRooms)
         {
             var gen = new DungeonGen.DungeonGenerator(maxSize, seed);
-            var grid = gen.Generate(rooms, minCorr, maxCorr);
+            var grid = gen.Generate(rooms, minCorr, maxCorr, caveRooms);
 
             var tex = new Texture2D(maxSize, maxSize, TextureFormat.RGBA32, false);
             tex.filterMode = FilterMode.Point;

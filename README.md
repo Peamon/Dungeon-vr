@@ -31,10 +31,18 @@ couloirs, et **taille maximale stricte**.
 
 ```csharp
 var gen = new DungeonGen.DungeonGenerator(maxSize: 64, seed: 1996);
-var grid = gen.Generate(targetRooms: 10);
+var grid = gen.Generate(targetRooms: 10, caveRooms: 3);
 var builder = new DungeonGen.DungeonBuilder(grid, cellSize: 4, wallHeight: 4);
 var dungeon = builder.Build();
 ```
+
+## Grottes organiques
+
+`caveRooms > 0` sculpte des grottes supplémentaires par **midpoint displacement**
+(`CaveCarver`) : le rayon de chaque grotte est une courbe fractale 1D échantillonnée
+sur 16 angles, d'où des parois irrégulières façon grottes de Daggerfall. Chaque grotte
+est ancrée sur une salle existante, reliée par un couloir, comptée comme une salle, et
+peut donc devenir le point de sortie. Tout reste déterministe via la graine.
 
 ## Garanties
 
@@ -42,7 +50,7 @@ var dungeon = builder.Build();
 - **Taille bornée** : la grille ne dépasse jamais `maxSize × maxSize` cellules
   (ex. 64 × 64 cellules × 4 m = 256 m × 256 m). Le walker rebondit au bord au lieu de sortir.
 - **Connectivité** : la sortie est la salle la plus éloignée de l'entrée ; les portes sont
-  posées aux jonctions couloir/salle.
+  posées aux jonctions couloir/salle ; chaque grotte est reliée au réseau existant.
 
 ## Structure
 
@@ -52,10 +60,13 @@ Assets/DungeonGenerator/
 │   ├── BlockTemplate.cs     — types de cellules & gabarits de blocs
 │   ├── DungeonGrid.cs       — grille 2D + contrainte de taille
 │   ├── DungeonGenerator.cs  — algorithme (seed, marche, salles, portes)
-│   ├── DungeonBuilder.cs    — géométrie 3D (primitives, remplaçable)
+│   ├── CaveCarver.cs        — grottes organiques (midpoint displacement)
+│   ├── DungeonBuilder.cs    — géométrie 3D (primitives ou prefabs)
+│   ├── DungeonBlockLibrary.cs — bibliothèque de prefabs par type de cellule
 │   └── DungeonSpawner.cs    — composant MonoBehaviour d'entrée
 └── Editor/
-    └── DungeonSpawnerEditor.cs — aperçu 2D + boutons dans l'Inspector
+    ├── DungeonSpawnerEditor.cs   — aperçu 2D + boutons dans l'Inspector
+    └── DungeonAssetDownloader.cs — téléchargement d'assets CC0 (menu éditeur)
 ```
 
 ## Notes Unity 6.3
@@ -66,8 +77,5 @@ Assets/DungeonGenerator/
 
 ## Pour aller plus loin
 
-- Remplacer les primitives de `DungeonBuilder` par une bibliothèque de **prefabs de blocs**
-  (façon RDB : crypte, grotte, château...) avec variations (piliers, hauteur, éclairage).
-- Ajouter les paramètres de quête : placement du NPC / de l'objet cible *après* la génération,
-  à des positions logiques (comme Daggerfall), puis un pathfinding de validation.
-- Générer les grottes avec du *midpoint displacement* pour les surfaces organiques.
+- Variations de blocs : hauteur, piliers et éclairage par pièce (champ `BlockTemplate.hasPillars`
+  déjà prévu, à exploiter dans `DungeonBuilder`).

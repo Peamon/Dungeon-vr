@@ -26,7 +26,8 @@ namespace DungeonGen
             _grid = new DungeonGrid(_maxSize, seed);
         }
 
-        public DungeonGrid Generate(int targetRooms = 8, int minCorridor = 5, int maxCorridor = 20)
+        public DungeonGrid Generate(int targetRooms = 8, int minCorridor = 5, int maxCorridor = 20,
+                                    int caveRooms = 0)
         {
             _targetRooms = targetRooms;
             _minCorridorLength = minCorridor;
@@ -61,10 +62,17 @@ namespace DungeonGen
                 }
             }
 
-            // 3. Placement des portes sur les jonctions couloir/salle
+            // 3. Grottes organiques (midpoint displacement), reliées au réseau
+            if (caveRooms > 0)
+            {
+                var carver = new CaveCarver();
+                carver.Carve(_grid, _rng, caveRooms);
+            }
+
+            // 4. Placement des portes sur les jonctions couloir/salle
             PlaceDoors();
 
-            // 4. Sortie : la salle la plus éloignée de l'entrée
+            // 5. Sortie : la salle la plus éloignée de l'entrée
             _grid.ExitPoint = FindFurthestRoomCenter();
 
             return _grid;
