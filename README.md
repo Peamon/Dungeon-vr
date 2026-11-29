@@ -63,11 +63,36 @@ Assets/DungeonGenerator/
 │   ├── CaveCarver.cs        — grottes organiques (midpoint displacement)
 │   ├── DungeonBuilder.cs    — géométrie 3D (primitives ou prefabs)
 │   ├── DungeonBlockLibrary.cs — bibliothèque de prefabs par type de cellule
-│   └── DungeonSpawner.cs    — composant MonoBehaviour d'entrée
+│   ├── DungeonSpawner.cs    — composant MonoBehaviour d'entrée
+│   └── VR/
+│       ├── MetaVRBootstrap.cs — rig Meta VR (OVRCameraRig, OVRManager, mains)
+│       └── MetaTeleport.cs    — téléportation stick / pincement avec arc
 └── Editor/
     ├── DungeonSpawnerEditor.cs   — aperçu 2D + boutons dans l'Inspector
     └── DungeonAssetDownloader.cs — téléchargement d'assets CC0 (menu éditeur)
 ```
+
+## VR Meta Quest (téléportation)
+
+Le rig VR est créé au lancement par `MetaVRBootstrap` quand **Add VR Rig** est coché
+sur le `DungeonSpawner` (mode Play uniquement) :
+
+- **OVRCameraRig + OVRManager** (stack Meta officielle : Meta XR Core SDK via le
+  registre `npm.developer.oculus.com`, plugin Oculus), suivi des mains activé
+  (`ControllersAndHands`).
+- **Téléportation façon Meta** (`MetaTeleport`) : pousser le **stick avant** (gauche
+  ou droit) fait apparaître un arc balistique depuis la main, **relâcher** téléporte
+  vers le point visé (sol uniquement) ; sans contrôleurs, **pincer index-pouce**
+  et relâcher fait la même chose depuis la main.
+
+Configuration éditeur (une seule fois, non scriptable) :
+
+1. *Project Settings > XR Plug-in Management* : activer le plugin **Oculus**
+   (onglets PC et/ou Android).
+2. Pour un build Quest : plateforme **Android**, scripting backend **IL2CPP**,
+   architecture **ARM64**.
+3. Optionnel : importer les samples *Meta XR Interaction SDK* pour des mains
+   rendues plus joliment (le gameplay de téléportation n'en dépend pas).
 
 ## Notes Unity 6.3
 

@@ -27,6 +27,9 @@ namespace DungeonGen
         [Header("Variations de salles : hauteur, piliers, lumières")]
         public bool roomVariations = true;
 
+        [Header("VR Meta Quest (rig + téléportation au lancement)")]
+        public bool addVrRig = false;
+
         [Header("Assets 3D (optionnel)")]
         [Tooltip("Bibliothèque de prefabs. Vide = primitives Unity. " +
                  "Menu DungeonGen > Télécharger assets CC0 puis Setup Block Library.")]
@@ -52,6 +55,9 @@ namespace DungeonGen
 
             var builder = new DungeonBuilder(grid, cellSize, wallHeight, blockLibrary, seed, roomVariations);
             _dungeonRoot = builder.Build(transform);
+
+            if (addVrRig && Application.isPlaying)
+                MetaVRBootstrap.Create(transform, grid, cellSize);
 
             Debug.Log($"[DungeonGen] Graine={seed} | Salles={grid.RoomsPlaced} " +
                       $"| Grille={maxSize}x{maxSize} | Entrée={grid.EntryPoint} | Sortie={grid.ExitPoint}");
