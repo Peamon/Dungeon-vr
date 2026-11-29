@@ -1,0 +1,79 @@
+using UnityEngine;
+
+namespace DungeonGen
+{
+    /// <summary>
+    /// Point d'entrée runtime : attache ce script à un GameObject vide
+    /// et appelle Generate() (ou laisse Start le faire).
+    /// </summary>
+    public class DungeonSpawner : MonoBehaviour
+    {
+        [Header("Taille maximale du donjon (grille)")]
+        [Min(8)] public int maxSize = 64;          // 64x64 cellules = 256m x 256m
+
+        [Header("Graine : même graine = même donjon")]
+        public int seed = 1996;                    // année de sortie de Daggerfall :)
+
+        [Header("Paramètres de génération")]
+        public int targetRooms = 10;
+        public int minCorridorLength = 5;
+        public int maxCorridorLength = 20;
+        public int cellSize = 4;
+        public int wallHeight = 4;
+
+        [Header("Si coché, génère au Start (utile pour tester)")]
+        public bool generateOnStart = true;
+
+        private GameObject _dungeonRoot;
+
+        void Start()
+        {
+            if (generateOnStart) Generate();
+        }
+
+        [ContextMenu("Generate")]
+        public void Generate()
+        {
+            Clear();
+
+            var gen = new DungeonGenerator(maxSize, seed);
+            var grid = gen.Generate(targetRooms, minCorridorLength, maxCorridorLength);
+
+            var builder = new DungeonBuilder(grid, cellSize, wallHeight);
+            _dungeonRoot = builder.Build(transform);
+
+            Debug.Log($"[DungeonGen] Graine={seed} | Salles={grid.RoomsPlaced} " +
+                      $"| Couloir={grid.CorridorLength} | Grille={maxSize}x{maxSize} " +
+                      $"| Entrée={grid.EntryPoint} | Sortie={grid.ExitPoint}");
+        }
+
+        [ContextMenu("Clear")]
+        public void Clear()
+        {
+            if (_dungeonRoot != null)
+            {
+                if (Application.isPlaying) Destroy(_dungeonRoot);
+                else DestroyImmediate(_dungeonRoot);
+                _dungeonRoot = null;
+            }
+            // Supprimer aussi les enfants orphelins (mode édition)
+            for (int i = transform.childCount - 1; i >= 0; i--)
+            {
+                var child = transform.GetChild(i);
+                if (child.name.StartsWith("Dungeon_"))
+                {
+                    if (Application.isPlaying) Destroy(child.gameObject);
+                    else DestroyImmediate(child.gameObject);
+                }
+            }
+        }
+
+        /// <summary>Régénère avec une nouvelle graine aléatoire.</summary>
+        [ContextMenu("Reroll Seed")]
+        public void RerollSeed()
+        {
+            seed = Random.Range(int.MinValue, int.MaxValue);
+            Generate();
+        }
+    }
+}
