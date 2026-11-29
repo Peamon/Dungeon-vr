@@ -24,6 +24,9 @@ namespace DungeonGen
         [Header("Grottes organiques (midpoint displacement)")]
         [Min(0)] public int caveRooms = 0;
 
+        [Header("Variations de salles : hauteur, piliers, lumières")]
+        public bool roomVariations = true;
+
         [Header("Assets 3D (optionnel)")]
         [Tooltip("Bibliothèque de prefabs. Vide = primitives Unity. " +
                  "Menu DungeonGen > Télécharger assets CC0 puis Setup Block Library.")]
@@ -47,7 +50,7 @@ namespace DungeonGen
             var gen = new DungeonGenerator(maxSize, seed);
             var grid = gen.Generate(targetRooms, minCorridorLength, maxCorridorLength, caveRooms);
 
-            var builder = new DungeonBuilder(grid, cellSize, wallHeight, blockLibrary, seed);
+            var builder = new DungeonBuilder(grid, cellSize, wallHeight, blockLibrary, seed, roomVariations);
             _dungeonRoot = builder.Build(transform);
 
             Debug.Log($"[DungeonGen] Graine={seed} | Salles={grid.RoomsPlaced} " +

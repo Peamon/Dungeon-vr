@@ -32,7 +32,7 @@ couloirs, et **taille maximale stricte**.
 ```csharp
 var gen = new DungeonGen.DungeonGenerator(maxSize: 64, seed: 1996);
 var grid = gen.Generate(targetRooms: 10, caveRooms: 3);
-var builder = new DungeonGen.DungeonBuilder(grid, cellSize: 4, wallHeight: 4);
+var builder = new DungeonGen.DungeonBuilder(grid, cellSize: 4, wallHeight: 4, variations: true);
 var dungeon = builder.Build();
 ```
 
@@ -75,7 +75,11 @@ Assets/DungeonGenerator/
 - Le builder utilise le shader URP Lit (`Shader.Find("Universal Render Pipeline/Lit")`)
   avec repli sur Standard si le projet est en Built-in.
 
-## Pour aller plus loin
+## Variations de salles
 
-- Variations de blocs : hauteur, piliers et éclairage par pièce (champ `BlockTemplate.hasPillars`
-  déjà prévu, à exploiter dans `DungeonBuilder`).
+Avec `roomVariations` (DungeonSpawner, actif par défaut), chaque salle reçoit une
+variation **déterministe** tirée de la graine : hauteur de plafond entre 4 et 6,
+piliers dans les grandes salles (positions intérieures, jamais dans une ouverture),
+et une lumière ponctuelle chaude dans environ deux salles sur trois. Les grottes
+suivent les mêmes règles. Ça matérialise au niveau du `DungeonBuilder` les champs
+prévus par `BlockTemplate` (`height`, `hasPillars`, `isLit`).
