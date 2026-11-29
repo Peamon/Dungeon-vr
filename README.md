@@ -4,6 +4,8 @@ Génération procédurale **déterministe** de donjons dans Unity, sur le même 
 *Daggerfall* (1996) : graine fixe, assemblage de blocs, marche aléatoire contrainte pour les
 couloirs, et **taille maximale stricte**.
 
+> **Compatibilité** : projet configuré pour **Unity 6.3** (6000.3) avec URP 17.x.
+
 ## Principe (hérité de Daggerfall)
 
 | Étape Daggerfall | Ici |
@@ -16,9 +18,9 @@ couloirs, et **taille maximale stricte**.
 
 ## Installation
 
-1. Crée un projet Unity 3D (2021.3+, Built-in ou URP).
-2. Copie le dossier `Assets/DungeonGenerator` dans ton projet.
-3. Dans une scène, crée un GameObject vide et ajoute le composant **DungeonSpawner**.
+1. Ouvre le projet avec **Unity 6.3** (6000.3.x), ou copie le dossier `Assets/DungeonGenerator`
+   dans un projet Unity 6 existant.
+2. Dans une scène, crée un GameObject vide et ajoute le composant **DungeonSpawner**.
 
 ## Utilisation
 
@@ -55,6 +57,12 @@ Assets/DungeonGenerator/
 └── Editor/
     └── DungeonSpawnerEditor.cs — aperçu 2D + boutons dans l'Inspector
 ```
+
+## Notes Unity 6.3
+
+- TextMeshPro fait désormais partie de `com.unity.ugui` : la dépendance dédiée a été retirée.
+- Le builder utilise le shader URP Lit (`Shader.Find("Universal Render Pipeline/Lit")`)
+  avec repli sur Standard si le projet est en Built-in.
 
 ## Pour aller plus loin
 
