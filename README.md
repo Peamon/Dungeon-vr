@@ -36,6 +36,16 @@ var builder = new DungeonGen.DungeonBuilder(grid, cellSize: 4, wallHeight: 4, va
 var dungeon = builder.Build();
 ```
 
+## Aperçus
+
+Simulation sandbox de l'algorithme (portage Python fidèle, graine 1996,
+`targetRooms: 10`, `maxSize: 64`) :
+
+| | |
+|---|---|
+| ![Grille seed 1996](docs/previews/apres_grottes.png) | ![Rendu 3D](docs/previews/rendu_3d.png) |
+| Grille + 3 grottes (salles jaunes, grottes organiques, portes magenta, entrée verte, sortie rouge) | Rendu 3D des blocs (murs, piliers, portes) |
+
 ## Grottes organiques
 
 `caveRooms > 0` sculpte des grottes supplémentaires par **midpoint displacement**
