@@ -21,6 +21,11 @@ namespace DungeonGen
         public int cellSize = 4;
         public int wallHeight = 4;
 
+        [Header("Assets 3D (optionnel)")]
+        [Tooltip("Bibliothèque de prefabs. Vide = primitives Unity. " +
+                 "Menu DungeonGen > Télécharger assets CC0 puis Setup Block Library.")]
+        public DungeonBlockLibrary blockLibrary;
+
         [Header("Si coché, génère au Start (utile pour tester)")]
         public bool generateOnStart = true;
 
@@ -39,12 +44,11 @@ namespace DungeonGen
             var gen = new DungeonGenerator(maxSize, seed);
             var grid = gen.Generate(targetRooms, minCorridorLength, maxCorridorLength);
 
-            var builder = new DungeonBuilder(grid, cellSize, wallHeight);
+            var builder = new DungeonBuilder(grid, cellSize, wallHeight, blockLibrary, seed);
             _dungeonRoot = builder.Build(transform);
 
             Debug.Log($"[DungeonGen] Graine={seed} | Salles={grid.RoomsPlaced} " +
-                      $"| Couloir={grid.CorridorLength} | Grille={maxSize}x{maxSize} " +
-                      $"| Entrée={grid.EntryPoint} | Sortie={grid.ExitPoint}");
+                      $"| Grille={maxSize}x{maxSize} | Entrée={grid.EntryPoint} | Sortie={grid.ExitPoint}");
         }
 
         [ContextMenu("Clear")]
@@ -56,7 +60,6 @@ namespace DungeonGen
                 else DestroyImmediate(_dungeonRoot);
                 _dungeonRoot = null;
             }
-            // Supprimer aussi les enfants orphelins (mode édition)
             for (int i = transform.childCount - 1; i >= 0; i--)
             {
                 var child = transform.GetChild(i);
@@ -68,7 +71,6 @@ namespace DungeonGen
             }
         }
 
-        /// <summary>Régénère avec une nouvelle graine aléatoire.</summary>
         [ContextMenu("Reroll Seed")]
         public void RerollSeed()
         {
