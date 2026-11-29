@@ -10,7 +10,8 @@ namespace DungeonGen
         Empty = 0,
         Corridor = 1,
         Room = 2,
-        Door = 3
+        Door = 3,
+        StairsDown = 4
     }
 
     /// <summary>

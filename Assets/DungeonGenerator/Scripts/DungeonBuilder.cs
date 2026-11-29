@@ -11,6 +11,8 @@ namespace DungeonGen
     /// </summary>
     public class DungeonBuilder
     {
+        public const float LevelStep = 2f;
+
         private DungeonGrid _grid;
         private int _cellSize = 4;
         private int _wallHeight = 4;
@@ -73,39 +75,42 @@ namespace DungeonGen
                     // Fallback : primitives (comportement d'origine)
                     if (cell == CellType.Door)
                     {
-                        CreateBox(root.transform, pos + Vector3.up * 1.5f,
+                        float fyDoor = _grid.Levels[y, x] * LevelStep;
+                        CreateBox(root.transform, pos + Vector3.up * (fyDoor - 0.5f),
+                            new Vector3(_cellSize, 1, _cellSize), matFloor);
+                        CreateBox(root.transform, pos + Vector3.up * (fyDoor + 1.5f),
                             new Vector3(_cellSize * 0.6f, 3, _cellSize * 0.3f), matDoor);
+                        continue;
+                    }
+
+                    if (cell == CellType.StairsDown)
+                    {
+                        float fyStairs = _grid.Levels[y, x] * LevelStep;
+                        CreateStairs(root.transform, x, y, pos, fyStairs, matFloor);
+                        CreateBox(root.transform, pos + Vector3.up * (fyStairs + _wallHeight),
+                            new Vector3(_cellSize, 1, _cellSize), matWall);
+                        BuildWalls(root.transform, x, y, pos, fyStairs, _wallHeight, matWall, true);
                         continue;
                     }
 
                     RoomCluster cluster = null;
                     if (cell == CellType.Room)
                         _roomMap.TryGetValue(new Vector2Int(x, y), out cluster);
+                    float fy = _grid.Levels[y, x] * LevelStep;
                     int ceiling = cluster != null ? cluster.Height : _wallHeight;
 
-                    CreateBox(root.transform, pos + Vector3.down * 0.5f,
+                    CreateBox(root.transform, pos + Vector3.up * (fy - 0.5f),
                         new Vector3(_cellSize, 1, _cellSize), matFloor);
-                    CreateBox(root.transform, pos + Vector3.up * ceiling,
+                    CreateBox(root.transform, pos + Vector3.up * (fy + ceiling),
                         new Vector3(_cellSize, 1, _cellSize), matWall);
 
                     if (cluster != null && cluster.HasPillars &&
                         (x - cluster.Min.x) % 2 == 1 && (y - cluster.Min.y) % 2 == 1 &&
                         IsInteriorRoomCell(x, y))
-                        CreateBox(root.transform, pos + Vector3.up * (ceiling / 2f),
+                        CreateBox(root.transform, pos + Vector3.up * (fy + ceiling / 2f),
                             new Vector3(0.7f, ceiling, 0.7f), matPillar);
 
-                    if (_grid.InBounds(x, y - 1) && _grid.Cells[y - 1, x] == CellType.Empty || y == 0)
-                        CreateBox(root.transform, pos + Vector3.forward * (_cellSize / 2f) + Vector3.up * ceiling / 2f,
-                            new Vector3(_cellSize, ceiling, 0.5f), matWall);
-                    if (_grid.InBounds(x, y + 1) && _grid.Cells[y + 1, x] == CellType.Empty || y == _grid.Height - 1)
-                        CreateBox(root.transform, pos + Vector3.back * (_cellSize / 2f) + Vector3.up * ceiling / 2f,
-                            new Vector3(_cellSize, ceiling, 0.5f), matWall);
-                    if (_grid.InBounds(x - 1, y) && _grid.Cells[y, x - 1] == CellType.Empty || x == 0)
-                        CreateBox(root.transform, pos + Vector3.right * (_cellSize / 2f) + Vector3.up * ceiling / 2f,
-                            new Vector3(0.5f, ceiling, _cellSize), matWall);
-                    if (_grid.InBounds(x + 1, y) && _grid.Cells[y, x + 1] == CellType.Empty || x == _grid.Width - 1)
-                        CreateBox(root.transform, pos + Vector3.left * (_cellSize / 2f) + Vector3.up * ceiling / 2f,
-                            new Vector3(0.5f, ceiling, _cellSize), matWall);
+                    BuildWalls(root.transform, x, y, pos, fy, ceiling, matWall, false);
                 }
             }
 
@@ -118,6 +123,74 @@ namespace DungeonGen
             Mark(root.transform, _grid.ExitPoint, Color.red, "Exit");
 
             return root;
+        }
+
+        /// <summary>
+        /// Murs d'une cellule : face aux cellules vides ou au bord, et ressaut
+        /// vertical quand la cellule voisine est à un niveau inférieur.
+        /// </summary>
+        private void BuildWalls(Transform parent, int x, int y, Vector3 pos, float fy,
+                                int height, Material mat, bool stairsCell)
+        {
+            TryWall(parent, x, y - 1, pos + Vector3.forward * (_cellSize / 2f),
+                new Vector3(_cellSize, height, 0.5f), fy, mat, stairsCell);
+            TryWall(parent, x, y + 1, pos + Vector3.back * (_cellSize / 2f),
+                new Vector3(_cellSize, height, 0.5f), fy, mat, stairsCell);
+            TryWall(parent, x - 1, y, pos + Vector3.right * (_cellSize / 2f),
+                new Vector3(0.5f, height, _cellSize), fy, mat, stairsCell);
+            TryWall(parent, x + 1, y, pos + Vector3.left * (_cellSize / 2f),
+                new Vector3(0.5f, height, _cellSize), fy, mat, stairsCell);
+        }
+
+        private void TryWall(Transform parent, int nx, int ny, Vector3 center,
+                             Vector3 size, float fy, Material mat, bool stairsCell)
+        {
+            if (_grid.InBounds(nx, ny) && _grid.Cells[ny, nx] != CellType.Empty)
+            {
+                if (stairsCell) return;
+                float fyNb = _grid.Levels[ny, nx] * LevelStep;
+                if (fyNb < fy - 0.01f)
+                    CreateBox(parent, center + Vector3.up * ((fy + fyNb) / 2f),
+                        new Vector3(size.x, fy - fyNb, size.z), mat);
+                return;
+            }
+            CreateBox(parent, center + Vector3.up * (fy + size.y / 2f), size, mat);
+        }
+
+        /// <summary>Quatre marches montant vers la cellule voisine un niveau au-dessus.</summary>
+        private void CreateStairs(Transform parent, int x, int y, Vector3 pos, float fy, Material mat)
+        {
+            int lvl = _grid.Levels[y, x];
+            Vector2Int high = Vector2Int.zero;
+            bool found = false;
+            foreach (var d in new[] { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right })
+            {
+                int nx = x + d.x, ny = y + d.y;
+                if (_grid.InBounds(nx, ny) && _grid.Cells[ny, nx] != CellType.Empty &&
+                    _grid.Levels[ny, nx] == lvl + 1)
+                {
+                    high = d;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found)
+            {
+                CreateBox(parent, pos + Vector3.up * (fy - 0.5f),
+                    new Vector3(_cellSize, 1, _cellSize), mat);
+                return;
+            }
+            var dir3 = new Vector3(high.x, 0, high.y);
+            for (int i = 0; i < 4; i++)
+            {
+                float top = fy + LevelStep * (i + 1) / 4f;
+                CreateBox(parent,
+                    pos + dir3 * (_cellSize * (i - 1.5f) / 4f) + Vector3.up * ((fy + top) / 2f),
+                    new Vector3(high.y != 0 ? _cellSize : _cellSize / 4f,
+                                top - fy,
+                                high.x != 0 ? _cellSize : _cellSize / 4f),
+                    mat);
+            }
         }
 
         /// <summary>
@@ -149,6 +222,7 @@ namespace DungeonGen
                 cluster.Height = _wallHeight + _rng.Next(0, 3);
                 cluster.HasPillars = w >= 5 && h >= 5 && cluster.Cells.Count >= 12 && _rng.NextDouble() < 0.6;
                 cluster.IsLit = _rng.NextDouble() < 0.65;
+                cluster.Level = _grid.Levels[cluster.Cells[0].y, cluster.Cells[0].x];
 
                 foreach (var c in cluster.Cells) _roomMap[c] = cluster;
                 _roomClusters.Add(cluster);
@@ -189,7 +263,8 @@ namespace DungeonGen
 
             var go = new GameObject("RoomLight");
             go.transform.SetParent(parent, false);
-            go.transform.position = new Vector3(center.x * _cellSize, cluster.Height - 0.6f, center.y * _cellSize);
+            go.transform.position = new Vector3(center.x * _cellSize,
+                cluster.Level * LevelStep + cluster.Height - 0.6f, center.y * _cellSize);
             var light = go.AddComponent<Light>();
             light.type = LightType.Point;
             light.color = new Color(1f, 0.85f, 0.6f);
@@ -203,6 +278,7 @@ namespace DungeonGen
             public Vector2Int Min;
             public Vector2Int Max;
             public int Height;
+            public int Level;
             public bool HasPillars;
             public bool IsLit;
         }
@@ -219,7 +295,8 @@ namespace DungeonGen
             var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             go.name = label;
             go.transform.SetParent(parent, false);
-            go.transform.position = new Vector3(cell.x * _cellSize, 1.5f, cell.y * _cellSize);
+            go.transform.position = new Vector3(cell.x * _cellSize,
+                _grid.Levels[cell.y, cell.x] * LevelStep + 1.5f, cell.y * _cellSize);
             go.transform.localScale = Vector3.one * 1.2f;
             var r = go.GetComponent<Renderer>();
             r.sharedMaterial = MakeMat(color);

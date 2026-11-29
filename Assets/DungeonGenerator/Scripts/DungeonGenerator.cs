@@ -19,6 +19,9 @@ namespace DungeonGen
         private int _minCorridorLength;
         private int _maxCorridorLength;
 
+        private const int MaxLevel = 3;
+        private const float StairChance = 0.25f;
+
         public DungeonGenerator(int maxSize, int seed)
         {
             _maxSize = Mathf.Max(8, maxSize);
@@ -42,23 +45,23 @@ namespace DungeonGen
             // 2. Marche aléatoire : on part de l'entrée et on creuse des couloirs
             //    en zigzag orthogonaux (comme le drunkard's walk de Daggerfall)
             var walkers = new List<Walker>();
-            walkers.Add(new Walker(_grid.EntryPoint, RandomDir()));
+            walkers.Add(new Walker(_grid.EntryPoint, RandomDir(), 0));
 
             int attempts = 0;
             while (_grid.RoomsPlaced < _targetRooms && attempts < _targetRooms * 40)
             {
                 attempts++;
                 // Choisir un point de départ existant
-                var start = walkers[_rng.Next(walkers.Count)].Position;
+                var from = walkers[_rng.Next(walkers.Count)];
                 int len = _rng.Next(_minCorridorLength, _maxCorridorLength + 1);
                 Vector2Int dir = RandomDir();
 
-                var newWalker = WalkCorridor(start, dir, len);
+                var newWalker = WalkCorridor(from.Position, dir, len, from.Level);
                 if (newWalker != null)
                 {
                     walkers.Add(newWalker);
-                    // Tenter de placer une salle au bout du couloir
-                    TryPlaceRoom(newWalker.Position);
+                    // Tenter de placer une salle au bout du couloir, à son niveau
+                    TryPlaceRoom(newWalker.Position, newWalker.Level);
                 }
             }
 
@@ -82,11 +85,14 @@ namespace DungeonGen
         /// Creuse un couloir en zigzag : segments orthogonaux de longueur variable,
         /// jamais en dehors de la grille. Retourne le walker à la position finale.
         /// </summary>
-        private Walker WalkCorridor(Vector2Int start, Vector2Int initialDir, int totalLength)
+        private Walker WalkCorridor(Vector2Int start, Vector2Int initialDir, int totalLength, int startLevel)
         {
             var pos = start;
             var dir = initialDir;
             int walked = 0;
+            int level = startLevel;
+            bool stairsPending = false;
+            int stairsBase = level;
 
             while (walked < totalLength)
             {
@@ -100,19 +106,43 @@ namespace DungeonGen
                         dir = RandomDir();
                         next = pos + dir;
                         if (!_grid.InBounds(next.x, next.y))
-                            return walked > 0 ? new Walker(pos, dir) : null;
+                            return walked > 0 ? new Walker(pos, dir, level) : null;
                     }
                     if (_grid.Cells[next.y, next.x] == CellType.Empty)
-                        _grid.Cells[next.y, next.x] = CellType.Corridor;
+                    {
+                        if (stairsPending)
+                        {
+                            _grid.Cells[next.y, next.x] = CellType.StairsDown;
+                            _grid.Levels[next.y, next.x] = stairsBase;
+                            stairsPending = false;
+                        }
+                        else
+                        {
+                            _grid.Cells[next.y, next.x] = CellType.Corridor;
+                            _grid.Levels[next.y, next.x] = level;
+                        }
+                    }
                     pos = next;
                     walked++;
                 }
+                // Entre deux segments, le couloir peut changer de niveau :
+                // la prochaine cellule creusée sera un escalier entre les deux paliers.
+                if (_rng.NextDouble() < StairChance)
+                {
+                    int newLevel = Mathf.Clamp(level + (_rng.Next(2) == 0 ? 1 : -1), 0, MaxLevel);
+                    if (newLevel != level)
+                    {
+                        stairsBase = Mathf.Min(level, newLevel);
+                        level = newLevel;
+                        stairsPending = true;
+                    }
+                }
                 dir = RandomDir(); // zigzag
             }
-            return new Walker(pos, dir);
+            return new Walker(pos, dir, level);
         }
 
-        private bool TryPlaceRoom(Vector2Int nearPos)
+        private bool TryPlaceRoom(Vector2Int nearPos, int level)
         {
             int w = _rng.Next(4, 9);
             int h = _rng.Next(4, 9);
@@ -130,10 +160,8 @@ namespace DungeonGen
                 }
 
             // Autorisé (le chevauchement de couloir est toléré) : on efface ce
-            // qui était là et on tamponne la salle
-            for (int dy = 0; dy < h; dy++)
-                for (int dx = 0; dx < w; dx++)
-                    _grid.Cells[y + dy, x + dx] = CellType.Room;
+            // qui était là et on tamponne la salle à son niveau
+            _grid.Stamp(x, y, w, h, CellType.Room, level);
             _grid.RoomsPlaced++;
             return true;
         }
@@ -212,7 +240,8 @@ namespace DungeonGen
         {
             public Vector2Int Position;
             public Vector2Int Direction;
-            public Walker(Vector2Int p, Vector2Int d) { Position = p; Direction = d; }
+            public int Level;
+            public Walker(Vector2Int p, Vector2Int d, int l) { Position = p; Direction = d; Level = l; }
         }
     }
 }

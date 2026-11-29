@@ -126,11 +126,12 @@ namespace DungeonGen
             }
         }
 
-        /// <summary>Replace le rig sous les yeux du joueur, orientation inchangée.</summary>
+        /// <summary>Replace le rig sur le palier visé, orientation inchangée.</summary>
         private void TeleportTo(Vector3 target)
         {
             var eye = cameraRig.centerEyeAnchor.position;
-            cameraRig.transform.position += new Vector3(target.x - eye.x, 0f, target.z - eye.z);
+            var rig = cameraRig.transform;
+            rig.position += new Vector3(target.x - eye.x, target.y - rig.position.y, target.z - eye.z);
         }
 
         private static Material MakeArcMaterial()

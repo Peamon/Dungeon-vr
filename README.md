@@ -44,7 +44,7 @@ Simulation sandbox de l'algorithme (portage Python fidèle, graine 1996,
 | | |
 |---|---|
 | ![Grille seed 1996](docs/previews/apres_grottes.png) | ![Rendu 3D](docs/previews/rendu_3d.png) |
-| Grille + 3 grottes (salles jaunes, grottes organiques, portes magenta, entrée verte, sortie rouge) | Rendu 3D des blocs (murs, piliers, portes) |
+| Grille + 3 grottes (salles jaunes, grottes organiques, portes magenta, escaliers orange, entrée verte, sortie rouge) | Rendu 3D des blocs (murs, piliers, portes, paliers en gradins reliés par des escaliers) |
 
 ## Grottes organiques
 
@@ -54,6 +54,18 @@ sur 16 angles, d'où des parois irrégulières façon grottes de Daggerfall. Cha
 est ancrée sur une salle existante, reliée par un couloir, comptée comme une salle, et
 peut donc devenir le point de sortie. Tout reste déterministe via la graine.
 
+## Niveaux et escaliers
+
+Comme dans Daggerfall, le placement reste une **grille 2D**, mais chaque cellule porte
+un **niveau de plancher** (`DungeonGrid.Levels`, 0 à 3, un niveau = 2 m). Le couloir
+de la marche "drunkard" peut changer de niveau entre deux segments (25 % de chance,
+±1 niveau) : la cellule de transition devient une `CellType.StairsDown` et le
+`DungeonBuilder` y pose quatre marches vers la cellule voisine située un niveau
+plus haut. Les murs s'adaptent automatiquement (ressaut vertical quand la cellule
+voisine est plus basse), les salles et grottes héritent du niveau de leur ancre, et
+la téléportation VR (`MetaTeleport`) suit la hauteur du sol visé. Tout reste
+déterministe via la graine.
+
 ## Garanties
 
 - **Déterminisme** : même `seed` + mêmes paramètres ⇒ donjon identique, sur toute machine.
@@ -61,6 +73,8 @@ peut donc devenir le point de sortie. Tout reste déterministe via la graine.
   (ex. 64 × 64 cellules × 4 m = 256 m × 256 m). Le walker rebondit au bord au lieu de sortir.
 - **Connectivité** : la sortie est la salle la plus éloignée de l'entrée ; les portes sont
   posées aux jonctions couloir/salle ; chaque grotte est reliée au réseau existant.
+- **Connectivité verticale** : chaque changement de niveau se fait par une cellule
+  d'escalier, donc tous les paliers restent accessibles à pied (et en téléportation).
 
 ## Structure
 
@@ -68,7 +82,7 @@ peut donc devenir le point de sortie. Tout reste déterministe via la graine.
 Assets/DungeonGenerator/
 ├── Scripts/
 │   ├── BlockTemplate.cs     — types de cellules & gabarits de blocs
-│   ├── DungeonGrid.cs       — grille 2D + contrainte de taille
+│   ├── DungeonGrid.cs       — grille 2D + niveaux de plancher + contrainte de taille
 │   ├── DungeonGenerator.cs  — algorithme (seed, marche, salles, portes)
 │   ├── CaveCarver.cs        — grottes organiques (midpoint displacement)
 │   ├── DungeonBuilder.cs    — géométrie 3D (primitives ou prefabs)

@@ -27,12 +27,13 @@ namespace DungeonGen
             {
                 attempts++;
                 var anchor = anchors[rng.Next(anchors.Count)];
+                int anchorLevel = grid.Levels[anchor.y, anchor.x];
                 var center = anchor + RandomDir(rng) * rng.Next(4, 10);
                 int radius = rng.Next(minRadius, maxRadius + 1);
 
-                if (TryStampCave(grid, center, radius, rng))
+                if (TryStampCave(grid, center, radius, rng, anchorLevel))
                 {
-                    Connect(grid, anchor, center);
+                    Connect(grid, anchor, center, anchorLevel);
                     anchors.Add(center);
                     placed++;
                 }
@@ -44,7 +45,7 @@ namespace DungeonGen
         /// Rasterise un polygone organique (rayon fractal par angle) en cellules Room.
         /// Refuse de déborder de la grille ou de chevaucher une salle existante.
         /// </summary>
-        private bool TryStampCave(DungeonGrid grid, Vector2Int center, int radius, System.Random rng)
+        private bool TryStampCave(DungeonGrid grid, Vector2Int center, int radius, System.Random rng, int level)
         {
             int margin = radius + 1;
             if (!grid.InBounds(center.x - margin, center.y - margin) ||
@@ -64,7 +65,10 @@ namespace DungeonGen
                     float d = Mathf.Sqrt(dx * dx + dy * dy);
                     if (d > radius) continue;
                     if (d <= RadiusAt(profile, dx, dy, radius))
+                    {
                         grid.Cells[center.y + dy, center.x + dx] = CellType.Room;
+                        grid.Levels[center.y + dy, center.x + dx] = level;
+                    }
                 }
 
             grid.RoomsPlaced++;
@@ -118,25 +122,28 @@ namespace DungeonGen
         }
 
         /// <summary>Relie deux cellules par un couloir en L, sans rien écraser.</summary>
-        private void Connect(DungeonGrid grid, Vector2Int from, Vector2Int to)
+        private void Connect(DungeonGrid grid, Vector2Int from, Vector2Int to, int level)
         {
             var pos = from;
             while (pos.x != to.x)
             {
                 pos += new Vector2Int(pos.x < to.x ? 1 : -1, 0);
-                StampCorridor(grid, pos);
+                StampCorridor(grid, pos, level);
             }
             while (pos.y != to.y)
             {
                 pos += new Vector2Int(0, pos.y < to.y ? 1 : -1);
-                StampCorridor(grid, pos);
+                StampCorridor(grid, pos, level);
             }
         }
 
-        private void StampCorridor(DungeonGrid grid, Vector2Int pos)
+        private void StampCorridor(DungeonGrid grid, Vector2Int pos, int level)
         {
             if (grid.InBounds(pos.x, pos.y) && grid.Cells[pos.y, pos.x] == CellType.Empty)
+            {
                 grid.Cells[pos.y, pos.x] = CellType.Corridor;
+                grid.Levels[pos.y, pos.x] = level;
+            }
         }
 
         private Vector2Int RandomDir(System.Random rng)

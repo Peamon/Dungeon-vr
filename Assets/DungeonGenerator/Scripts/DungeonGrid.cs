@@ -12,6 +12,7 @@ namespace DungeonGen
     {
         public int MaxSize;
         public CellType[,] Cells;
+        public int[,] Levels;
         public int Seed;
         public int RoomsPlaced;
         public int CorridorLength;
@@ -26,6 +27,7 @@ namespace DungeonGen
             MaxSize = maxSize;
             Seed = seed;
             Cells = new CellType[maxSize, maxSize];
+            Levels = new int[maxSize, maxSize];
         }
 
         public bool InBounds(int x, int y)
@@ -47,11 +49,20 @@ namespace DungeonGen
 
         public void Stamp(int x, int y, int w, int h, CellType type)
         {
+            Stamp(x, y, w, h, type, 0);
+        }
+
+        public void Stamp(int x, int y, int w, int h, CellType type, int level)
+        {
             for (int dy = 0; dy < h; dy++)
                 for (int dx = 0; dx < w; dx++)
                 {
                     int cx = x + dx, cy = y + dy;
-                    if (InBounds(cx, cy)) Cells[cy, cx] = type;
+                    if (InBounds(cx, cy))
+                    {
+                        Cells[cy, cx] = type;
+                        Levels[cy, cx] = level;
+                    }
                 }
         }
 

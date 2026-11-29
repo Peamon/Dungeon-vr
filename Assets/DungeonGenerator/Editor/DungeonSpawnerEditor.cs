@@ -80,6 +80,7 @@ namespace DungeonGen.EditorTools
                         case DungeonGen.CellType.Room: c = new Color(0.9f, 0.85f, 0.6f); break;
                         case DungeonGen.CellType.Corridor: c = new Color(0.45f, 0.45f, 0.5f); break;
                         case DungeonGen.CellType.Door: c = Color.magenta; break;
+                        case DungeonGen.CellType.StairsDown: c = new Color(1f, 0.55f, 0.1f); break;
                         default: c = new Color(0.08f, 0.08f, 0.1f); break;
                     }
                     pixels[y * maxSize + x] = c;
