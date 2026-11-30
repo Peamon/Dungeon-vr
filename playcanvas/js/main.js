@@ -47,6 +47,7 @@ const app = new pc.Application(canvas, {
 });
 app.setCanvasFillMode(pc.FILLMODE_WINDOW);
 app.setCanvasResolution(pc.RESOLUTION_AUTO);
+app.graphicsDevice.maxPixelRatio = Math.min(2, window.devicePixelRatio || 1);
 window.addEventListener('resize', () => app.resizeCanvas());
 window.addEventListener('orientationchange', () => setTimeout(() => app.resizeCanvas(), 250));
 app.start();
@@ -156,7 +157,21 @@ function bindTouchButton(id, prop) {
 bindTouchButton('btn-forward', 'forward');
 bindTouchButton('btn-back', 'backward');
 
+const debugEl = document.createElement('div');
+debugEl.style.cssText = 'margin-top:4px;color:#777;font-size:11px;white-space:pre-wrap;';
+statsEl.parentElement.appendChild(debugEl);
+let frames = 0;
+setInterval(() => {
+    const p = camera.getPosition();
+    const gd = app.graphicsDevice;
+    debugEl.textContent =
+        `webgl=${gd.webgl2 ? '2' : '1'} canvas=${canvas.width}x${canvas.height} ` +
+        `css=${canvas.clientWidth}x${canvas.clientHeight} dpr=${window.devicePixelRatio}\n` +
+        `frames=${frames} cam=(${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)})`;
+}, 500);
+
 app.on('update', (dt) => {
+    frames++;
     if (!grid) return;
     const speed = (keys.isPressed(pc.KEY_SHIFT) ? 14 : 7) * dt;
     const fwd = camera.forward, right = camera.right;
@@ -179,7 +194,7 @@ function teleportFromScreen(px, py) {
     const from = camera.getPosition();
     // Rayon à travers le point d'écran, calculé à la main : forward + écart
     // dans le plan image (évite les conventions d'axes propres à screenToWorld)
-    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
     const ndcX = (px / w) * 2 - 1, ndcY = 1 - (py / h) * 2;
     const halfH = Math.tan(camera.camera.fov * Math.PI / 360);
     const halfW = halfH * camera.camera.aspect;
@@ -195,6 +210,7 @@ function teleportFromScreen(px, py) {
         if (py2 < -5) break;
         const gx = Math.floor((from.x + dir.x * d) / CELL);
         const gy = Math.floor((from.z + dir.z * d) / CELL);
+        if (!Number.isFinite(gx) || !Number.isFinite(gy)) break;
         if (gx < 0 || gy < 0 || gx >= grid.maxSize || gy >= grid.maxSize) continue;
         if (grid.cells[gy][gx] !== EMPTY) break;
         lastFree = [gx, gy];
