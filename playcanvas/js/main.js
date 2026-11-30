@@ -159,7 +159,7 @@ bindTouchButton('btn-back', 'backward');
 app.on('update', (dt) => {
     if (!grid) return;
     const speed = (keys.isPressed(pc.KEY_SHIFT) ? 14 : 7) * dt;
-    const fwd = camera.getForward(), right = camera.getRight();
+    const fwd = camera.forward, right = camera.right;
     const move = new pc.Vec3();
     if (keys.isPressed(pc.KEY_W) || keys.isPressed(pc.KEY_Z) || touchMove.forward)
         move.add(fwd.clone().mulScalar(speed));
@@ -183,7 +183,7 @@ function teleportFromScreen(px, py) {
     const ndcX = (px / w) * 2 - 1, ndcY = 1 - (py / h) * 2;
     const halfH = Math.tan(camera.camera.fov * Math.PI / 360);
     const halfW = halfH * camera.camera.aspect;
-    const fwd = camera.getForward(), right = camera.getRight(), up = camera.getUp();
+    const fwd = camera.forward, right = camera.right, up = camera.up;
     const dir = new pc.Vec3()
         .add(fwd.clone().mulScalar(1))
         .add(right.clone().mulScalar(ndcX * halfW))
