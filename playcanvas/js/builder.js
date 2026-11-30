@@ -106,13 +106,13 @@ export function buildDungeon(app, g, seed, wallHeight = 4) {
             }
 
             const cl = t === ROOM ? clusterOf.get(y * 100000 + x) : null;
-            const height = cl !== undefined ? cl.height : wallHeight;
+            const height = cl ? cl.height : wallHeight;
             const fy2 = fy;
 
             box(root, mats.floor, wx, fy2 - 0.5, wz, CELL, 1, CELL);
             box(root, mats.wall, wx, fy2 + height, wz, CELL, 1, CELL);
 
-            if (cl !== undefined && cl.hasPillars &&
+            if (cl && cl.hasPillars &&
                 (x - cl.min[0]) % 2 === 1 && (y - cl.min[1]) % 2 === 1) {
                 const inner = [[-1, 0], [1, 0], [0, -1], [0, 1]].every(([dx, dy]) => {
                     const nx = x + dx, ny = y + dy;
