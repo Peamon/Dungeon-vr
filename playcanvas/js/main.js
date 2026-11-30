@@ -10,12 +10,19 @@ const helpEl = document.getElementById('help');
 
 // Toute erreur JS s'affiche dans l'interface au lieu d'un écran noir muet.
 window.addEventListener('error', (e) => {
+    if (String(e.message).includes('WebGL non disponible')) return;
     statsEl.textContent = `Erreur : ${e.message}`;
     statsEl.style.color = '#f88';
 });
+
 if (typeof pc === 'undefined') {
     statsEl.textContent = 'Erreur : moteur PlayCanvas non chargé (réseau ?)';
     statsEl.style.color = '#f88';
+}
+if (typeof pc !== 'undefined' && !(canvas.getContext('webgl2') || canvas.getContext('webgl'))) {
+    statsEl.textContent = 'Erreur : WebGL non disponible sur ce navigateur';
+    statsEl.style.color = '#f88';
+    throw new Error('WebGL non disponible');
 }
 
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -28,6 +35,7 @@ if (isTouch) {
 }
 
 const app = new pc.Application(canvas, {
+    graphicsDeviceOptions: { antialias: true, alpha: false },
     keyboard: new pc.Keyboard(window),
     mouse: new pc.Mouse(canvas),
     touch: new pc.TouchDevice(canvas)
