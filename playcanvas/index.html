@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <title>DungeonGen — portage PlayCanvas</title>
+    <style>
+        html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #0b0b10; }
+        #app-canvas { width: 100%; height: 100%; display: block; }
+        #ui {
+            position: absolute; top: 12px; left: 12px; padding: 10px 14px;
+            background: rgba(10, 10, 16, 0.82); color: #ddd; border-radius: 8px;
+            font: 13px/1.5 system-ui, sans-serif; max-width: 340px;
+        }
+        #ui h1 { font-size: 15px; margin: 0 0 8px; color: #fff; }
+        #ui label { margin-right: 6px; }
+        #ui input { width: 64px; }
+        #ui button { margin-left: 8px; cursor: pointer; }
+        #stats { margin-top: 6px; color: #8fd; }
+        #help { margin-top: 6px; color: #99a; font-size: 12px; }
+    </style>
+</head>
+<body>
+    <canvas id="app-canvas"></canvas>
+    <div id="ui">
+        <h1>Générateur de donjons style Daggerfall — PlayCanvas</h1>
+        <label>Graine <input id="seed" type="number" value="1996"></label>
+        <label>Salles <input id="rooms" type="number" value="10" min="1" max="40"></label>
+        <label>Grottes <input id="caves" type="number" value="3" min="0" max="8"></label>
+        <button id="generate">Générer</button>
+        <div id="stats">—</div>
+        <div id="help">
+            Clic dans la scène : souris capturée (regarder) — ZQSD/WASD : se déplacer —
+            clic gauche : téléportation vers la zone visée — Échap : libérer la souris.
+        </div>
+    </div>
+    <script src="https://code.playcanvas.com/playcanvas-stable.min.js"></script>
+    <script type="module" src="js/main.js"></script>
+</body>
+</html>

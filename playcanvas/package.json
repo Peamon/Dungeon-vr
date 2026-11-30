@@ -1,0 +1,10 @@
+{
+  "name": "dungeon-playcanvas",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Portage PlayCanvas du générateur de donjons style Daggerfall (déterministe)",
+  "scripts": {
+    "test": "node test/test.js"
+  }
+}
