@@ -11,7 +11,12 @@ const helpEl = document.getElementById('help');
 // Toute erreur JS s'affiche dans l'interface au lieu d'un écran noir muet.
 window.addEventListener('error', (e) => {
     if (String(e.message).includes('WebGL non disponible')) return;
-    statsEl.textContent = `Erreur : ${e.message}`;
+    const stack = (e.error && e.error.stack) ? e.error.stack.split('\n').slice(0, 4).join(' | ') : '';
+    statsEl.textContent = `Erreur : ${e.message} @ ${e.filename}:${e.lineno} ${stack}`;
+    statsEl.style.color = '#f88';
+});
+window.addEventListener('unhandledrejection', (e) => {
+    statsEl.textContent = `Erreur : ${e.reason}`;
     statsEl.style.color = '#f88';
 });
 
