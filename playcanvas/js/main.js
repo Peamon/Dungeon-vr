@@ -182,9 +182,24 @@ app.on('update', (dt) => {
         move.sub(fwd.clone().mulScalar(speed));
     if (keys.isPressed(pc.KEY_A) || keys.isPressed(pc.KEY_Q)) move.sub(right.clone().mulScalar(speed));
     if (keys.isPressed(pc.KEY_D)) move.add(right.clone().mulScalar(speed));
-    if (keys.isPressed(pc.KEY_SPACE)) move.add(pc.Vec3.UP.clone().mulScalar(speed));
-    if (keys.isPressed(pc.KEY_CONTROL)) move.sub(pc.Vec3.UP.clone().mulScalar(speed));
-    if (move.lengthSq() > 0) camera.setPosition(camera.getPosition().add(move));
+    // Marche horizontale : on annule la composante verticale du regard
+    move.y = 0;
+    if (move.lengthSq() > 0) {
+        const p = camera.getPosition().add(move);
+        camera.setPosition(p.x, camera.getPosition().y, p.z);
+    }
+    // Espace/Ctrl : vol vertical libre ; sinon on se cale sur le plancher
+    // de la cellule parcourue (les paliers et escaliers sont pris en compte)
+    const vIn = (keys.isPressed(pc.KEY_SPACE) ? 1 : 0) - (keys.isPressed(pc.KEY_CONTROL) ? 1 : 0);
+    const p = camera.getPosition();
+    const gx = Math.floor(p.x / CELL), gy = Math.floor(p.z / CELL);
+    const inside = gx >= 0 && gy >= 0 && gx < grid.maxSize && gy < grid.maxSize &&
+                   grid.cells[gy][gx] !== EMPTY;
+    if (vIn !== 0) {
+        camera.setPosition(p.x, p.y + vIn * speed, p.z);
+    } else if (inside) {
+        camera.setPosition(p.x, grid.levels[gy][gx] * LEVEL_STEP + eyeHeight, p.z);
+    }
 });
 
 // --- Téléportation : rayon dans la grille depuis un point d'écran, pose sur ------------

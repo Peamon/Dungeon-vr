@@ -20,8 +20,8 @@ python3 -m http.server 8080
 - **Générer** : graine, nombre de salles et de grottes réglables dans le panneau ;
   tout est déterministe (même graine ⇒ même donjon).
 - **Se balader** : clic dans la scène pour capturer la souris, **ZQSD/WASD** pour
-  bouger, **Maj** pour accélérer, **Espace/Ctrl** pour monter/descendre,
-  **Échap** pour libérer la souris.
+  marcher (horizontal, collé au plancher — paliers compris), **Maj** pour
+  accélérer, **Espace/Ctrl** pour voler en vertical, **Échap** pour libérer la souris.
 - **Téléportation** (équivalent de l'arc VR) : **clic gauche** lance un rayon
   dans la grille et pose la caméra sur le plancher visé, hauteur comprise
   (les paliers en gradins sont pris en compte).
