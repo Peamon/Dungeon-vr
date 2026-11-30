@@ -28,7 +28,8 @@ export function makeMaterials() {
 
 function box(parent, m, cx, cy, cz, sx, sy, sz) {
     const e = new pc.Entity();
-    e.addComponent('render', { type: 'box', material: m });
+    e.addComponent('render', { type: 'box' });
+    e.render.material = m;
     e.setPosition(cx, cy, cz);
     e.setLocalScale(sx, sy, sz);
     parent.addChild(e);

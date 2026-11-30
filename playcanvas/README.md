@@ -25,6 +25,10 @@ python3 -m http.server 8080
 - **Téléportation** (équivalent de l'arc VR) : **clic gauche** lance un rayon
   dans la grille et pose la caméra sur le plancher visé, hauteur comprise
   (les paliers en gradins sont pris en compte).
+- **Mobile / tactile** : glisser pour regarder autour, **tap** pour se
+  téléporter, boutons ▲/↩ pour avancer/reculer. Le moteur est épinglé à
+  `playcanvas@1.77.0` sur jsDelivr ; les erreurs JS s'affichent dans le
+  panneau au lieu d'un écran noir.
 
 ## Fichiers
 

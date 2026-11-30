@@ -1,21 +1,47 @@
-/// Bootstrap PlayCanvas : scène, caméra avec contrôles type "se balader dans
-/// le donjon" (souris + clavier), téléportation vers la zone visée, et
+/// Bootstrap PlayCanvas : scène, caméra avec contrôles (souris + clavier sur
+/// desktop, tactile sur mobile), téléportation vers la zone visée, et
 /// régénération à la volée depuis l'interface.
 import { DungeonGenerator, EMPTY, LEVEL_STEP } from './dungeon.js';
 import { buildDungeon, CELL } from './builder.js';
 
 const canvas = document.getElementById('app-canvas');
+const statsEl = document.getElementById('stats');
+const helpEl = document.getElementById('help');
+
+// Toute erreur JS s'affiche dans l'interface au lieu d'un écran noir muet.
+window.addEventListener('error', (e) => {
+    statsEl.textContent = `Erreur : ${e.message}`;
+    statsEl.style.color = '#f88';
+});
+if (typeof pc === 'undefined') {
+    statsEl.textContent = 'Erreur : moteur PlayCanvas non chargé (réseau ?)';
+    statsEl.style.color = '#f88';
+}
+
+const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+if (isTouch) {
+    document.body.classList.add('touch');
+    helpEl.textContent = 'Glisse pour regarder autour — tape pour te téléporter — boutons pour avancer/reculer.';
+} else {
+    helpEl.textContent = 'Clic dans la scène : souris capturée (regarder) — ZQSD/WASD : se déplacer — ' +
+                         'clic gauche : téléportation vers la zone visée — Échap : libérer la souris.';
+}
+
 const app = new pc.Application(canvas, {
     keyboard: new pc.Keyboard(window),
-    mouse: new pc.Mouse(canvas)
+    mouse: new pc.Mouse(canvas),
+    touch: new pc.TouchDevice(canvas)
 });
 app.setCanvasFillMode(pc.FILLMODE_WINDOW);
 app.setCanvasResolution(pc.RESOLUTION_AUTO);
 window.addEventListener('resize', () => app.resizeCanvas());
+window.addEventListener('orientationchange', () => setTimeout(() => app.resizeCanvas(), 250));
 app.start();
 
 app.scene.ambientLight = new pc.Color(0.25, 0.25, 0.3);
-app.scene.fog = new pc.Fog(pc.FOG_LINEAR, 60, 220);
+app.scene.fog = pc.FOG_LINEAR;
+app.scene.fogStart = 60;
+app.scene.fogEnd = 220;
 app.scene.fogColor = new pc.Color(0.04, 0.04, 0.06);
 
 const sun = new pc.Entity('Sun');
@@ -36,7 +62,11 @@ let grid = null;
 let yaw = 0, pitch = -20;
 let locked = false;
 
-const statsEl = document.getElementById('stats');
+function look(dx, dy) {
+    yaw -= dx * 0.3;
+    pitch = Math.max(-89, Math.min(89, pitch - dy * 0.3));
+    camera.setEulerAngles(pitch, yaw, 0);
+}
 
 function generate() {
     const seed = parseInt(document.getElementById('seed').value, 10) || 1996;
@@ -56,31 +86,72 @@ function generate() {
 
     const s = [];
     for (const t of [1, 2, 3, 4]) s.push(grid.cells.flat().filter(c => c === t).length);
+    statsEl.style.color = '#8fd';
     statsEl.textContent = `graine ${seed} — salles=${grid.roomsPlaced} couloir=${s[0]} portes=${s[2]} escaliers=${s[3]} — sortie en [${grid.exit}]`;
 }
 document.getElementById('generate').addEventListener('click', generate);
 generate();
 
-// --- Souris capturée : regarder autour -------------------------------------------------
-canvas.addEventListener('click', () => canvas.requestPointerLock());
-document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; });
-document.addEventListener('mousemove', (e) => {
-    if (!locked) return;
-    yaw -= e.movementX * 0.15;
-    pitch = Math.max(-89, Math.min(89, pitch - e.movementY * 0.15));
-    camera.setEulerAngles(pitch, yaw, 0);
+// --- Souris capturée : regarder autour (desktop uniquement) ----------------------------
+const canPointerLock = 'requestPointerLock' in canvas && !isTouch;
+if (canPointerLock) {
+    canvas.addEventListener('click', () => canvas.requestPointerLock());
+    document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; });
+    document.addEventListener('mousemove', (e) => {
+        if (!locked) return;
+        look(e.movementX * 0.5, e.movementY * 0.5);
+    });
+}
+
+// --- Tactile : glisser pour regarder, tap pour se téléporter ---------------------------
+let touchState = null;
+canvas.addEventListener('touchstart', (e) => {
+    const t = e.changedTouches[0];
+    touchState = { id: t.identifier, x: t.clientX, y: t.clientY, t0: performance.now(), moved: false };
+}, { passive: true });
+canvas.addEventListener('touchmove', (e) => {
+    if (!touchState) return;
+    for (const t of e.changedTouches) {
+        if (t.identifier !== touchState.id) continue;
+        const dx = t.clientX - touchState.x, dy = t.clientY - touchState.y;
+        if (Math.abs(dx) + Math.abs(dy) > 8) touchState.moved = true;
+        touchState.x = t.clientX;
+        touchState.y = t.clientY;
+        look(dx * 2.2, dy * 2.2);
+    }
+}, { passive: true });
+canvas.addEventListener('touchend', (e) => {
+    if (!touchState) return;
+    const dt = performance.now() - touchState.t0;
+    if (!touchState.moved && dt < 350) {
+        for (const t of e.changedTouches)
+            if (t.identifier === touchState.id) teleportFromScreen(t.clientX, t.clientY);
+    }
+    touchState = null;
 });
 
-// --- Déplacement : ZQSD/WASD + espace/ctrl, simple survol sans collision ---------------
+// --- Déplacement : ZQSD/WASD (desktop), boutons tactiles, espace/ctrl ------------------
 const keys = app.keyboard;
 const eyeHeight = 1.6;
+const touchMove = { forward: false, backward: false };
+function bindTouchButton(id, prop) {
+    const el = document.getElementById(id);
+    el.addEventListener('touchstart', (e) => { e.preventDefault(); touchMove[prop] = true; });
+    el.addEventListener('touchend', (e) => { e.preventDefault(); touchMove[prop] = false; });
+    el.addEventListener('touchcancel', () => { touchMove[prop] = false; });
+}
+bindTouchButton('btn-forward', 'forward');
+bindTouchButton('btn-back', 'backward');
+
 app.on('update', (dt) => {
-    if (!locked || !grid) return;
+    if (!grid) return;
     const speed = (keys.isPressed(pc.KEY_SHIFT) ? 14 : 7) * dt;
     const fwd = camera.getForward(), right = camera.getRight();
     const move = new pc.Vec3();
-    if (keys.isPressed(pc.KEY_W) || keys.isPressed(pc.KEY_Z)) move.add(fwd.clone().mulScalar(speed));
-    if (keys.isPressed(pc.KEY_S)) move.sub(fwd.clone().mulScalar(speed));
+    if (keys.isPressed(pc.KEY_W) || keys.isPressed(pc.KEY_Z) || touchMove.forward)
+        move.add(fwd.clone().mulScalar(speed));
+    if (keys.isPressed(pc.KEY_S) || touchMove.backward)
+        move.sub(fwd.clone().mulScalar(speed));
     if (keys.isPressed(pc.KEY_A) || keys.isPressed(pc.KEY_Q)) move.sub(right.clone().mulScalar(speed));
     if (keys.isPressed(pc.KEY_D)) move.add(right.clone().mulScalar(speed));
     if (keys.isPressed(pc.KEY_SPACE)) move.add(pc.Vec3.UP.clone().mulScalar(speed));
@@ -88,17 +159,29 @@ app.on('update', (dt) => {
     if (move.lengthSq() > 0) camera.setPosition(camera.getPosition().add(move));
 });
 
-// --- Téléportation (clic gauche) : lance un rayon dans la grille et se pose ------------
-// --- sur le plancher de la dernière cellule vide avant le mur visé (comme l'arc VR) ----
-document.addEventListener('mousedown', (e) => {
-    if (!locked || e.button !== 0 || !grid) return;
+// --- Téléportation : rayon dans la grille depuis un point d'écran, pose sur ------------
+// --- le plancher de la dernière cellule vide avant le mur visé (comme l'arc VR) --------
+function teleportFromScreen(px, py) {
+    if (!grid) return;
     const from = camera.getPosition();
-    const dir = camera.getForward().clone().normalize();
+    // Rayon à travers le point d'écran, calculé à la main : forward + écart
+    // dans le plan image (évite les conventions d'axes propres à screenToWorld)
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const ndcX = (px / w) * 2 - 1, ndcY = 1 - (py / h) * 2;
+    const halfH = Math.tan(camera.camera.fov * Math.PI / 360);
+    const halfW = halfH * camera.camera.aspect;
+    const fwd = camera.getForward(), right = camera.getRight(), up = camera.getUp();
+    const dir = new pc.Vec3()
+        .add(fwd.clone().mulScalar(1))
+        .add(right.clone().mulScalar(ndcX * halfW))
+        .add(up.clone().mulScalar(ndcY * halfH))
+        .normalize();
     let lastFree = null;
     for (let d = 0.5; d < 250; d += 0.25) {
-        const px = from.x + dir.x * d, py = from.y + dir.y * d, pz = from.z + dir.z * d;
-        if (py < -5) break;
-        const gx = Math.floor(px / CELL), gy = Math.floor(pz / CELL);
+        const py2 = from.y + dir.y * d;
+        if (py2 < -5) break;
+        const gx = Math.floor((from.x + dir.x * d) / CELL);
+        const gy = Math.floor((from.z + dir.z * d) / CELL);
         if (gx < 0 || gy < 0 || gx >= grid.maxSize || gy >= grid.maxSize) continue;
         if (grid.cells[gy][gx] !== EMPTY) break;
         lastFree = [gx, gy];
@@ -106,4 +189,10 @@ document.addEventListener('mousedown', (e) => {
     if (!lastFree) return;
     const [tx, ty] = lastFree;
     camera.setPosition(tx * CELL, grid.levels[ty][tx] * LEVEL_STEP + eyeHeight, ty * CELL);
+}
+
+// --- Téléportation par clic souris (desktop) -------------------------------------------
+document.addEventListener('mousedown', (e) => {
+    if (!canPointerLock || !locked || e.button !== 0) return;
+    teleportFromScreen(e.clientX, e.clientY);
 });
