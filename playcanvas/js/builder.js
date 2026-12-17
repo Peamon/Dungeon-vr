@@ -59,8 +59,8 @@ export function buildDungeon(app, g, seed, wallHeight = 4) {
             if ([g.entry, g.exit].some(([ex, ey]) => ex === x && ey === y)) {
                 const isEntry = g.entry[0] === x && g.entry[1] === y;
                 box(root, isEntry ? mats.entry : mats.exit,
-                    wx, fy + 0.75, wz, CELL * 0.9, 1.5, CELL * 0.9);
-                continue;
+                    wx, fy + 0.02, wz, CELL * 0.9, 0.04, CELL * 0.9);
+                // Pas de continue : construire aussi le sol et les murs.
             }
 
             if (t === DOOR) {
