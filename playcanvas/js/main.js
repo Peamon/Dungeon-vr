@@ -1,7 +1,7 @@
 /// Bootstrap PlayCanvas : scène, caméra avec contrôles (souris + clavier sur
 /// desktop, tactile sur mobile), téléportation vers la zone visée, et
 /// régénération à la volée depuis l'interface.
-import { DungeonGenerator, EMPTY, LEVEL_STEP } from './dungeon.js';
+import { DungeonGenerator, EMPTY, STAIRS, LEVEL_STEP } from './dungeon.js';
 import { buildDungeon, CELL } from './builder.js';
 
 const canvas = document.getElementById('app-canvas');
@@ -34,10 +34,10 @@ if (typeof pc !== 'undefined' && !(canvas.getContext('webgl2', graphicsDeviceOpt
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 if (isTouch) {
     document.body.classList.add('touch');
-    helpEl.textContent = 'Glisse pour regarder autour — tape pour te téléporter — boutons pour avancer/reculer.';
+    helpEl.textContent = 'Glisse pour regarder — tape pour te téléporter — boutons pour avancer/reculer.';
 } else {
     helpEl.textContent = 'Clic dans la scène : souris capturée (regarder) — ZQSD/WASD : se déplacer — ' +
-                         'clic gauche : téléportation vers la zone visée — Échap : libérer la souris.';
+                         'Espace : ouvrir/fermer une porte proche — clic gauche : téléportation — Échap : libérer la souris.';
 }
 
 const app = new pc.Application(canvas, {
@@ -74,6 +74,8 @@ app.root.addChild(camera);
 
 let dungeonRoot = null;
 let grid = null;
+let collisionBoxes = [];
+let doors = [];
 let yaw = 0, pitch = -20;
 let locked = false;
 
@@ -93,6 +95,8 @@ function generate() {
     grid = gen.generate(rooms, 5, 20, caves, true);
     const built = buildDungeon(app, grid, seed);
     dungeonRoot = built.root;
+    collisionBoxes = built.collisionBoxes;
+    doors = built.doors;
 
     const [ex, ey] = grid.entry;
     camera.setPosition(ex * CELL, grid.levels[ey][ex] * LEVEL_STEP + 1.6, ey * CELL);
@@ -146,8 +150,10 @@ canvas.addEventListener('touchend', (e) => {
 });
 
 // --- Déplacement : ZQSD/WASD (desktop), boutons tactiles, espace/ctrl ------------------
-const keys = app.keyboard;
 const eyeHeight = 1.6;
+const playerRadius = 0.32;
+const maxWalkStep = 0.45;
+const keyboard = app.keyboard;
 const touchMove = { forward: false, backward: false };
 function bindTouchButton(id, prop) {
     const el = document.getElementById(id);
@@ -171,36 +177,137 @@ setInterval(() => {
         `frames=${frames} cam=(${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)})`;
 }, 500);
 
+// Les cellules PlayCanvas sont centrées sur (x * CELL, y * CELL).
+function gridIndex(worldPosition) {
+    return Math.floor((worldPosition + CELL / 2) / CELL);
+}
+
+function floorHeightAt(gx, gy, worldX, worldZ) {
+    const level = grid.levels[gy][gx];
+    if (grid.cells[gy][gx] !== STAIRS) return level * LEVEL_STEP;
+
+    // La géométrie des marches reste inchangée. Le joueur suit une rampe
+    // invisible qui relie le palier bas au palier haut dans la même cellule.
+    for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+        const nx = gx + dx, ny = gy + dy;
+        if (nx < 0 || ny < 0 || nx >= grid.maxSize || ny >= grid.maxSize ||
+            grid.cells[ny][nx] === EMPTY || grid.levels[ny][nx] !== level + 1) continue;
+
+        const progress = pc.math.clamp(
+            0.5 + ((worldX - gx * CELL) * dx + (worldZ - gy * CELL) * dy) / CELL,
+            0, 1
+        );
+        return (level + progress) * LEVEL_STEP;
+    }
+    return level * LEVEL_STEP;
+}
+
+function floorAtPosition(worldX, worldZ) {
+    const gx = gridIndex(worldX), gy = gridIndex(worldZ);
+    if (gx < 0 || gy < 0 || gx >= grid.maxSize || gy >= grid.maxSize ||
+        grid.cells[gy][gx] === EMPTY) return null;
+    return { gx, gy, height: floorHeightAt(gx, gy, worldX, worldZ) };
+}
+
+function bodyIntersectsWorld(worldX, floorY, worldZ) {
+    // Boîte englobante PlayCanvas représentant le volume du joueur debout.
+    const body = new pc.BoundingBox(
+        new pc.Vec3(worldX, floorY + eyeHeight * 0.5, worldZ),
+        new pc.Vec3(playerRadius, eyeHeight * 0.5 - 0.06, playerRadius)
+    );
+    if (collisionBoxes.some((solid) => solid.intersects(body))) return true;
+    return doors.some((door) => door.openAngle < 68 &&
+        door.leafCollisionBoxes.some((leaf) => leaf.intersects(body)));
+}
+
+function updateDoors(dt) {
+    const turnSpeed = 220 * dt;
+    for (const door of doors) {
+        const target = door.targetOpen ? 90 : 0;
+        const difference = target - door.openAngle;
+        door.openAngle += Math.sign(difference) * Math.min(Math.abs(difference), turnSpeed);
+        for (const { entity, side } of door.hinges)
+            entity.setLocalEulerAngles(0, -side * door.openAngle, 0);
+    }
+}
+
+function interactWithNearbyDoor(position) {
+    const forward = camera.forward.clone();
+    forward.y = 0;
+    if (forward.lengthSq() > 0) forward.normalize();
+
+    let nearest = null, nearestDistance = Infinity;
+    for (const door of doors) {
+        const dx = door.x - position.x, dz = door.z - position.z;
+        const distance = Math.hypot(dx, dz);
+        if (distance > 3.5 || distance === 0 ||
+            (dx * forward.x + dz * forward.z) / distance < 0.25) continue;
+        if (distance < nearestDistance) {
+            nearest = door;
+            nearestDistance = distance;
+        }
+    }
+    if (nearest) nearest.targetOpen = !nearest.targetOpen;
+}
+
+let spaceWasDown = false;
 app.on('update', (dt) => {
     frames++;
+    updateDoors(dt);
+    const spaceDown = keyboard.isPressed(pc.KEY_SPACE);
+    if (spaceDown && !spaceWasDown) interactWithNearbyDoor(camera.getPosition());
+    spaceWasDown = spaceDown;
     if (!grid) return;
-    const speed = (keys.isPressed(pc.KEY_SHIFT) ? 14 : 7) * dt;
-    const fwd = camera.forward, right = camera.right;
-    const move = new pc.Vec3();
-    if (keys.isPressed(pc.KEY_W) || keys.isPressed(pc.KEY_Z) || touchMove.forward)
-        move.add(fwd.clone().mulScalar(speed));
-    if (keys.isPressed(pc.KEY_S) || touchMove.backward)
-        move.sub(fwd.clone().mulScalar(speed));
-    if (keys.isPressed(pc.KEY_A) || keys.isPressed(pc.KEY_Q)) move.sub(right.clone().mulScalar(speed));
-    if (keys.isPressed(pc.KEY_D)) move.add(right.clone().mulScalar(speed));
-    // Marche horizontale : on annule la composante verticale du regard
-    move.y = 0;
+    const forwardAxis = Number(keyboard.isPressed(pc.KEY_W) || keyboard.isPressed(pc.KEY_Z) ||
+                               keyboard.isPressed(pc.KEY_UP) || touchMove.forward) -
+                        Number(keyboard.isPressed(pc.KEY_S) || keyboard.isPressed(pc.KEY_DOWN) ||
+                               touchMove.backward);
+    const strafeAxis = Number(keyboard.isPressed(pc.KEY_D) || keyboard.isPressed(pc.KEY_RIGHT)) -
+                       Number(keyboard.isPressed(pc.KEY_A) || keyboard.isPressed(pc.KEY_Q) ||
+                              keyboard.isPressed(pc.KEY_LEFT));
+    // Projette les axes PlayCanvas de la caméra sur le plan de marche.
+    const forward = camera.forward.clone();
+    forward.y = 0;
+    if (forward.lengthSq() > 0) forward.normalize();
+    const right = camera.right.clone();
+    right.y = 0;
+    if (right.lengthSq() > 0) right.normalize();
+
+    const move = forward.mulScalar(forwardAxis)
+        .add(right.mulScalar(strafeAxis))
+        ;
+    if (move.lengthSq() > 1) move.normalize();
+
+    const speed = (keyboard.isPressed(pc.KEY_SHIFT) ? 14 : 7) * dt;
+    const p = camera.getPosition().clone();
     if (move.lengthSq() > 0) {
-        const p = camera.getPosition().add(move);
-        camera.setPosition(p.x, camera.getPosition().y, p.z);
+        const dx = move.x * speed, dz = move.z * speed;
+        // Sous-pas courts : aucun déplacement ne peut traverser un mur mince
+        // entre deux images. Les axes séparés conservent le glissement mural.
+        const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / 0.2));
+        for (let i = 0; i < steps; i++) {
+            for (const [axis, delta] of [['x', dx / steps], ['z', dz / steps]]) {
+                const nx = p.x + (axis === 'x' ? delta : 0);
+                const nz = p.z + (axis === 'z' ? delta : 0);
+                const current = floorAtPosition(p.x, p.z);
+                const next = floorAtPosition(nx, nz);
+                if (!current || !next) continue;
+
+                const usingStairs = grid.cells[current.gy][current.gx] === STAIRS ||
+                                    grid.cells[next.gy][next.gx] === STAIRS;
+                if (!usingStairs && Math.abs(next.height - current.height) > maxWalkStep) continue;
+                if (bodyIntersectsWorld(nx, next.height, nz)) continue;
+
+                p.x = nx;
+                p.z = nz;
+                p.y = next.height + eyeHeight;
+            }
+        }
+    } else {
+        const floor = floorAtPosition(p.x, p.z);
+        if (floor && !bodyIntersectsWorld(p.x, floor.height, p.z)) p.y = floor.height + eyeHeight;
     }
-    // Espace/Ctrl : vol vertical libre ; sinon on se cale sur le plancher
-    // de la cellule parcourue (les paliers et escaliers sont pris en compte)
-    const vIn = (keys.isPressed(pc.KEY_SPACE) ? 1 : 0) - (keys.isPressed(pc.KEY_CONTROL) ? 1 : 0);
-    const p = camera.getPosition();
-    const gx = Math.floor(p.x / CELL), gy = Math.floor(p.z / CELL);
-    const inside = gx >= 0 && gy >= 0 && gx < grid.maxSize && gy < grid.maxSize &&
-                   grid.cells[gy][gx] !== EMPTY;
-    if (vIn !== 0) {
-        camera.setPosition(p.x, p.y + vIn * speed, p.z);
-    } else if (inside) {
-        camera.setPosition(p.x, grid.levels[gy][gx] * LEVEL_STEP + eyeHeight, p.z);
-    }
+    camera.setPosition(p);
 });
 
 // --- Téléportation : rayon dans la grille depuis un point d'écran, pose sur ------------
@@ -224,8 +331,8 @@ function teleportFromScreen(px, py) {
     for (let d = 0.5; d < 250; d += 0.25) {
         const py2 = from.y + dir.y * d;
         if (py2 < -5) break;
-        const gx = Math.floor((from.x + dir.x * d) / CELL);
-        const gy = Math.floor((from.z + dir.z * d) / CELL);
+        const gx = gridIndex(from.x + dir.x * d);
+        const gy = gridIndex(from.z + dir.z * d);
         if (!Number.isFinite(gx) || !Number.isFinite(gy)) break;
         if (gx < 0 || gy < 0 || gx >= grid.maxSize || gy >= grid.maxSize) continue;
         if (grid.cells[gy][gx] !== EMPTY) break;

@@ -43,6 +43,25 @@ function checkSeed(seed, rooms, caves) {
     const clusters = roomClusters(g, seed);
     if (clusters.length === 0) throw new Error('aucun cluster de salle');
 
+    // Chaque escalier doit réellement rejoindre un palier supérieur.
+    const orphans = orphanStairs(g);
+    if (orphans > 0) throw new Error(`${orphans} escalier(s) sans palier raccordé`);
+
+    const doorCells = g.cellsOfType(DOOR);
+    if (doorCells.length !== g.doorways.length) throw new Error('porte sans seuil explicite');
+    const thresholds = new Set();
+    for (const doorway of g.doorways) {
+        const { roomX, roomY, corridorX, corridorY, dx, dy } = doorway;
+        const key = `${corridorX},${corridorY}`;
+        if (thresholds.has(key)) throw new Error('seuil partagé par plusieurs portes');
+        thresholds.add(key);
+        if (g.cells[roomY][roomX] !== ROOM || g.cells[corridorY][corridorX] !== DOOR ||
+            Math.abs(dx) + Math.abs(dy) !== 1 ||
+            g.cells[roomY + dy][roomX + dx] !== DOOR ||
+            g.levels[roomY][roomX] !== g.levels[corridorY][corridorX])
+            throw new Error('porte hors d’une jonction salle/couloir');
+    }
+
     // Déterminisme : deux générations identiques cellule par cellule
     const g2 = new DungeonGenerator(64, seed).generate(rooms, 5, 20, caves, true);
     for (let y = 0; y < 64; y++) {
@@ -81,7 +100,7 @@ for (const [seed, rooms, caves] of [[1996, 10, 3], [42, 8, 0], [7, 12, 2], [1234
 // Régression seed 1996 : doit reproduire exactement la simulation de référence
 const ref = checkSeed(1996, 10, 3);
 const s = stats(ref);
-const expected = /salles=13 couloir=114 portes=48 escaliers=10 niveaux=\[0\.\.3\] entree=\[32,32\] sortie=\[53,58\]/;
+const expected = /salles=11 couloir=349 portes=15 escaliers=18 niveaux=\[0\.\.3\] entree=\[32,32\] sortie=\[56,57\]/;
 if (!expected.test(s)) {
     failures++;
     console.error(`ÉCHEC régression 1996 : "${s}"`);

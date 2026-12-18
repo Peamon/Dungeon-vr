@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Portage PlayCanvas du générateur de donjons style Daggerfall (déterministe)",
   "scripts": {
-    "test": "node test/test.js"
+    "test": "node test/test.js",
+    "test:holes": "node test/hole-scan.js"
   }
 }

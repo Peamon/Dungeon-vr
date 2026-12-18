@@ -92,6 +92,7 @@ export class DungeonGenerator {
 
         if (caveRooms > 0) new CaveCarver().carve(g, rng, caveRooms);
 
+        this.repairStairs();
         this.placeDoors();
         g.exit = this.findFurthestRoomCenter();
         return g;
@@ -100,7 +101,7 @@ export class DungeonGenerator {
     walkCorridor(start, initialDir, totalLength, startLevel) {
         const rng = this.rng, g = this.grid;
         let pos = start, d = initialDir, walked = 0;
-        let level = startLevel, stairsPending = false, stairsBase = startLevel;
+        let level = startLevel, stairsPending = null;
 
         while (walked < totalLength) {
             const segment = Math.min(rng.next(2, 6), totalLength - walked);
@@ -113,31 +114,73 @@ export class DungeonGenerator {
                         return walked > 0 ? [pos, d, level] : null;
                 }
                 if (g.cells[next[1]][next[0]] === EMPTY) {
-                    if (stairsPending) {
+                    if (stairsPending !== null) {
                         g.cells[next[1]][next[0]] = STAIRS;
-                        g.levels[next[1]][next[0]] = stairsBase;
-                        stairsPending = false;
+                        g.levels[next[1]][next[0]] = Math.min(level, stairsPending);
+                        level = stairsPending;
+                        stairsPending = null;
                     } else {
                         g.cells[next[1]][next[0]] = CORRIDOR;
                         g.levels[next[1]][next[0]] = level;
                     }
+                } else if (stairsPending !== null) {
+                    // N'engage pas un changement d'altitude dans une case déjà
+                    // occupée : cela créait des escaliers décalés et des paliers
+                    // sans raccord. Le couloir s'arrête au dernier palier valide.
+                    return walked > 0 ? [pos, d, level] : null;
+                } else if (g.levels[next[1]][next[0]] !== level) {
+                    // Un marcheur ne traverse pas un palier déjà construit à une
+                    // autre hauteur sans passer par un escalier explicite.
+                    return walked > 0 ? [pos, d, level] : null;
                 }
                 pos = next;
                 walked++;
             }
             // Entre deux segments, le couloir peut changer de niveau :
             // la prochaine cellule creusée sera un escalier entre les deux paliers.
-            if (rng.nextDouble() < STAIR_CHANCE) {
+            if (stairsPending === null && rng.nextDouble() < STAIR_CHANCE) {
                 const newLevel = Math.min(Math.max(level + (rng.next(2) === 0 ? 1 : -1), 0), MAX_LEVEL);
-                if (newLevel !== level) {
-                    stairsBase = Math.min(level, newLevel);
-                    level = newLevel;
-                    stairsPending = true;
-                }
+                if (newLevel !== level) stairsPending = newLevel;
             }
             d = this.randomDir();
         }
         return [pos, d, level];
+    }
+
+    repairStairs() {
+        const g = this.grid;
+        const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+        for (let y = 0; y < g.maxSize; y++)
+            for (let x = 0; x < g.maxSize; x++) {
+                if (g.cells[y][x] !== STAIRS) continue;
+                const level = g.levels[y][x];
+                const neighbors = dirs
+                    .map(([dx, dy]) => [x + dx, y + dy])
+                    .filter(([nx, ny]) => g.inBounds(nx, ny) && g.cells[ny][nx] !== EMPTY)
+                    .map(([nx, ny]) => g.levels[ny][nx]);
+
+                if (neighbors.includes(level + 1)) continue;
+
+                // Une marche reste utile si un palier de même niveau peut être
+                // son côté haut après avoir abaissé sa base d'un niveau.
+                if (level > 0 && neighbors.includes(level)) {
+                    g.levels[y][x] = level - 1;
+                    continue;
+                }
+
+                // Sans raccord vertical fiable, cette case devient un sol plat.
+                // On reprend la hauteur majoritaire autour pour garder le chemin
+                // continu au lieu d'afficher un escalier qui mène dans le vide.
+                if (neighbors.length > 0) {
+                    const counts = new Map();
+                    for (const neighborLevel of neighbors)
+                        counts.set(neighborLevel, (counts.get(neighborLevel) || 0) + 1);
+                    const floorLevel = [...counts]
+                        .sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
+                    g.levels[y][x] = floorLevel;
+                }
+                g.cells[y][x] = CORRIDOR;
+            }
     }
 
     tryPlaceRoom(nearPos, level, fixed) {
@@ -152,6 +195,16 @@ export class DungeonGenerator {
                 if (g.inBounds(cx, cy) && g.cells[cy][cx] === ROOM) return false;
             }
 
+        // Une salle peut recouvrir un couloir du même niveau pour s'y raccorder,
+        // mais ne doit jamais effacer un escalier ni fusionner deux étages.
+        for (let dy = 0; dy < h; dy++)
+            for (let dx = 0; dx < w; dx++) {
+                const cx = x + dx, cy = y + dy;
+                const type = g.cells[cy][cx];
+                if (type === STAIRS || (type !== EMPTY && g.levels[cy][cx] !== level))
+                    return false;
+            }
+
         if (!fixed && !g.isFree(x, y, w, h)) return false;
 
         g.stamp(x, y, w, h, ROOM, level);
@@ -161,16 +214,81 @@ export class DungeonGenerator {
 
     placeDoors() {
         const g = this.grid;
-        for (let y = 1; y < g.maxSize - 1; y++)
-            for (let x = 1; x < g.maxSize - 1; x++) {
-                if (g.cells[y][x] !== CORRIDOR) continue;
-                const c = g.cells;
-                const horizontal = (c[y][x - 1] === ROOM && c[y][x + 1] === CORRIDOR) ||
-                                   (c[y][x - 1] === CORRIDOR && c[y][x + 1] === ROOM);
-                const vertical = (c[y - 1][x] === ROOM && c[y + 1][x] === CORRIDOR) ||
-                                 (c[y - 1][x] === CORRIDOR && c[y + 1][x] === ROOM);
-                if (horizontal !== vertical && (horizontal || vertical)) g.cells[y][x] = DOOR;
+        const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+        const isNetwork = (x, y) => {
+            if (!g.inBounds(x, y)) return false;
+            const type = g.cells[y][x];
+            return type === CORRIDOR || type === STAIRS || type === DOOR;
+        };
+
+        // Donjon Daggerfall : les portes sont des points de raccord entre blocs.
+        // On approxime ces prises en choisissant un seuil par salle et par
+        // composante de couloir, plutôt qu'une porte sur chaque cellule longeant
+        // une salle.
+        const componentAt = Array.from({ length: g.maxSize }, () => new Array(g.maxSize).fill(-1));
+        let nextComponent = 0;
+        for (let y = 0; y < g.maxSize; y++)
+            for (let x = 0; x < g.maxSize; x++) {
+                if (!isNetwork(x, y) || componentAt[y][x] !== -1) continue;
+                const stack = [[x, y]];
+                componentAt[y][x] = nextComponent;
+                while (stack.length > 0) {
+                    const [cx, cy] = stack.pop();
+                    for (const [dx, dy] of dirs) {
+                        const nx = cx + dx, ny = cy + dy;
+                        if (!isNetwork(nx, ny) || componentAt[ny][nx] !== -1) continue;
+                        componentAt[ny][nx] = nextComponent;
+                        stack.push([nx, ny]);
+                    }
+                }
+                nextComponent++;
             }
+
+        g.doorways = [];
+        const usedThresholds = new Set();
+        const visitedRooms = new Set();
+        for (const start of g.cellsOfType(ROOM)) {
+            const startKey = roomKey(start);
+            if (visitedRooms.has(startKey)) continue;
+            const room = [];
+            this.floodFillRoom(start, room, visitedRooms);
+
+            const byComponent = new Map();
+            for (const [rx, ry] of room)
+                for (const [dx, dy] of dirs) {
+                    const cx = rx + dx, cy = ry + dy;
+                    if (g.cells[cy]?.[cx] !== CORRIDOR || g.levels[cy][cx] !== g.levels[ry][rx]) continue;
+                    const component = componentAt[cy][cx];
+                    const key = `${cx},${cy}`;
+                    if (usedThresholds.has(key)) continue;
+
+                    let score = 0;
+                    for (const [ox, oy] of dirs)
+                        if (isNetwork(cx + ox, cy + oy) && componentAt[cy + oy][cx + ox] === component)
+                            score++;
+                    const forwardX = cx + dx, forwardY = cy + dy;
+                    if (isNetwork(forwardX, forwardY) && componentAt[forwardY][forwardX] === component)
+                        score += 2;
+
+                    if (!byComponent.has(component)) byComponent.set(component, []);
+                    byComponent.get(component).push({ rx, ry, cx, cy, dx, dy, score });
+                }
+
+            for (const candidates of byComponent.values()) {
+                const bestScore = Math.max(...candidates.map(candidate => candidate.score));
+                const best = candidates.filter(candidate => candidate.score === bestScore);
+                const doorway = best[this.rng.next(best.length)];
+                const thresholdKey = `${doorway.cx},${doorway.cy}`;
+                if (usedThresholds.has(thresholdKey)) continue;
+                usedThresholds.add(thresholdKey);
+                g.cells[doorway.cy][doorway.cx] = DOOR;
+                g.doorways.push({
+                    roomX: doorway.rx, roomY: doorway.ry,
+                    corridorX: doorway.cx, corridorY: doorway.cy,
+                    dx: doorway.dx, dy: doorway.dy
+                });
+            }
+        }
     }
 
     findFurthestRoomCenter() {
@@ -245,7 +363,16 @@ export class CaveCarver {
         if (!g.inBounds(center[0] + margin, center[1] + margin)) return false;
         for (let dy = -margin; dy <= margin; dy++)
             for (let dx = -margin; dx <= margin; dx++)
-                if (g.cells[center[1] + dy][center[0] + dx] === ROOM) return false;
+                if (g.cells[center[1] + dy][center[0] + dx] === ROOM ||
+                    g.cells[center[1] + dy][center[0] + dx] === STAIRS) return false;
+
+        // Les grottes ne peuvent pas repeindre les cellules d'un autre niveau :
+        // cela cassait les transitions et la continuité du sol des couloirs.
+        for (let dy = -radius; dy <= radius; dy++)
+            for (let dx = -radius; dx <= radius; dx++) {
+                const cx = center[0] + dx, cy = center[1] + dy;
+                if (g.cells[cy][cx] !== EMPTY && g.levels[cy][cx] !== level) return false;
+            }
 
         const profile = this.midpointDisplacement(rng);
         for (let dy = -radius; dy <= radius; dy++)
