@@ -24,7 +24,8 @@ if (typeof pc === 'undefined') {
     statsEl.textContent = 'Erreur : moteur PlayCanvas non chargé (réseau ?)';
     statsEl.style.color = '#f88';
 }
-if (typeof pc !== 'undefined' && !(canvas.getContext('webgl2') || canvas.getContext('webgl'))) {
+const graphicsDeviceOptions = { antialias: false, alpha: false };
+if (typeof pc !== 'undefined' && !(canvas.getContext('webgl2', graphicsDeviceOptions) || canvas.getContext('webgl', graphicsDeviceOptions))) {
     statsEl.textContent = 'Erreur : WebGL non disponible sur ce navigateur';
     statsEl.style.color = '#f88';
     throw new Error('WebGL non disponible');
@@ -40,7 +41,7 @@ if (isTouch) {
 }
 
 const app = new pc.Application(canvas, {
-    graphicsDeviceOptions: { antialias: true, alpha: false },
+    graphicsDeviceOptions,
     keyboard: new pc.Keyboard(window),
     mouse: new pc.Mouse(canvas),
     touch: new pc.TouchDevice(canvas)
