@@ -1,0 +1,95 @@
+# Génération d’assets 3D C++
+
+Bibliothèque C++17 sans dépendance externe pour générer un kit modulaire de donjon
+compatible avec l’algorithme Daggerfall du portage `playcanvas/`.
+
+Les assets sont exportés en **GLB 2.0**, avec des textures PNG procedurales embarquées.
+Le triplanar est baké en UV par triangle : chaque face utilise la projection sur son axe
+dominant, ce qui reste lisible par PlayCanvas et les chargeurs glTF standards.
+
+## Compilation
+
+```bash
+cmake -S asset_generation -B /tmp/dungeon-asset-build -DCMAKE_BUILD_TYPE=Release
+cmake --build /tmp/dungeon-asset-build -j
+ctest --test-dir /tmp/dungeon-asset-build --output-on-failure
+```
+
+## Génération
+
+```bash
+/tmp/dungeon-asset-build/dungeon_asset_generator \
+  --output asset_generation/generated \
+  --seed 1996 \
+  --texture-size 256
+```
+
+Le dossier de sortie contient :
+
+- un `.glb` par module ;
+- `manifest.json` avec les footprints, ports, niveaux et conventions de placement ;
+- `textures/rock.png`, `floor.png`, `wood.png` et `stairs.png`.
+
+## Modules générés
+
+| Asset | Footprint | Ports initiaux |
+|---|---:|---|
+| `corridor_straight` | 1 × 1 | nord, sud |
+| `corridor_corner` | 1 × 1 | nord, est |
+| `corridor_t` | 1 × 1 | nord, est, ouest |
+| `corridor_cross` | 1 × 1 | les quatre directions |
+| `room_4x4` | 4 × 4 | les quatre directions |
+| `room_6x6_pillared` | 6 × 6 | les quatre directions |
+| `cave_6x6` | 6 × 6 | nord, sud |
+| `mine_shaft` | 1 × 1 | nord, sud |
+| `stairs_up` | 1 × 1 | nord bas, sud haut |
+
+Les parois de la grotte et de son plafond sont déformées par bruit fractal cohérent.
+Le boyau de mine reprend un couloir rocheux avec des charpentes en bois.
+
+## Conventions PlayCanvas
+
+Ces valeurs reprennent `playcanvas/js/builder.js` :
+
+- une cellule fait **4 m** ;
+- le centre d’une cellule de grille `(x, y)` est `(x * 4, level * 2, y * 4)` ;
+- l’axe grille `x` correspond à `+X`, l’axe grille `y` à `+Z`, et `+Y` est vertical ;
+- le sol fini est à `y = 0` dans le repère local d’un asset ;
+- un niveau vaut **2 m** ;
+- les murs font **0,5 m** d’épaisseur ;
+- les planchers et plafonds font **1 m** d’épaisseur ;
+- les ouvertures font **3,2 m × 3,2 m** ;
+- les rotations d’assemblage sont de **0°, 90°, 180° et 270°** autour de `+Y`.
+
+L’origine d’un asset est le centre de son footprint au niveau du plancher bas.
+`min_cell_offset` dans le manifeste donne la cellule minimale relative à cette origine.
+Pour les footprints pairs, `edge_cell` et `position` garantissent que le port est aligné
+sur le centre d’une cellule plutôt que sur le milieu d’une arête entre deux cellules.
+
+Pour `stairs_up`, le port `north` est au niveau 0 et le port `south` au niveau 1.
+Les quatre marches montent vers `+Z` ; faire tourner l’asset fait également tourner
+ses ports et son sens de montage.
+
+## Assemblage de type Daggerfall
+
+Le manifeste expose pour chaque port :
+
+- `grid_delta` : déplacement de grille attendu vers le voisin ;
+- `outer_normal` : normale locale sortante ;
+- `position` : point de seuil local ;
+- `level_offset` : différence de niveau entre les deux paliers ;
+- `edge_cell` : index de la cellule du bord utilisée pour le port.
+
+Un assembleur peut tourner les ports de 90° autour de `Y`, apparier deux ports opposés
+ayant le même `grid_delta` inversé et le même niveau monde, puis positionner l’origine
+du bloc à mi-distance des deux centres de cellules. Les dimensions et les seuils restent
+ainsi compatibles avec le builder PlayCanvas actuel.
+
+## Tests
+
+```bash
+ctest --test-dir /tmp/dungeon-asset-build --output-on-failure
+```
+
+Les tests couvrent le déterminisme du bruit, la tuilage des textures, les projections
+triplanaires, les footprints, les ports, les niveaux d’escalier et la structure GLB/PNG.

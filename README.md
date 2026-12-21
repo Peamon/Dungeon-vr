@@ -5,12 +5,13 @@ Génération procédurale **déterministe** de donjons sur le principe de *Dagge
 aléatoire contrainte pour les couloirs, **taille maximale stricte**, et
 **élévation à la Daggerfall** (niveaux de plancher reliés par des escaliers).
 
-Le même concept est porté sur deux moteurs :
+Le même concept est porté sur deux moteurs, avec un kit d’assets C++ dédié :
 
 | Portage | Contenu |
 |---|---|
 | [`unity/`](unity/) | Projet **Unity 6.3** (URP 17) : générateur C#, builder, grottes, variations de salles, **VR Meta Quest** (OVRCameraRig + téléportation stick/pincement) |
 | [`playcanvas/`](playcanvas/) | Portage **PlayCanvas** (web) : même algorithme en JavaScript fidèle au bit près, visionneuse 3D navigateur avec téléportation à la souris |
+| [`asset_generation/`](asset_generation/) | Kit modulaire **C++17** : assets GLB, textures PNG procedurales, triplanar baké en UV et métadonnées de ports pour l’assemblage |
 
 ## Aperçus
 
@@ -41,6 +42,8 @@ Simulation de référence (graine 1996, 10 salles, 3 grottes) :
   connectivité entrée→sortie, bornes des niveaux, repli des escaliers,
   déterminisme, et **régression exacte** contre la simulation de référence
   (seed 1996 : 13 salles, 114 couloir, 48 portes, 10 escaliers, sortie (53, 58)).
+- `asset_generation/` : `ctest --test-dir /tmp/dungeon-asset-build --output-on-failure`
+  après compilation CMake — déterminisme, triplanar, ports, niveaux et structure GLB/PNG.
 
 ## Licence / assets
 
