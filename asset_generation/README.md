@@ -47,6 +47,23 @@ Le dossier de sortie contient :
 Les parois de la grotte et de son plafond sont déformées par bruit fractal cohérent.
 Le boyau de mine reprend un couloir rocheux avec des charpentes en bois.
 
+## Aperçus du kit généré
+
+Le dossier `generated/` contient le kit complet généré avec la graine 1996 et des
+textures de 128 × 128 pixels. Les aperçus ci-dessous sont des rendus PNG en vue intérieure.
+
+| Module | Aperçu | GLB |
+|---|---|---|
+| Couloir droit | ![Couloir droit](../docs/previews/asset_generation/corridor_straight.png) | [Télécharger](generated/corridor_straight.glb) |
+| Couloir en angle | ![Couloir en angle](../docs/previews/asset_generation/corridor_corner.png) | [Télécharger](generated/corridor_corner.glb) |
+| Couloir en T | ![Couloir en T](../docs/previews/asset_generation/corridor_t.png) | [Télécharger](generated/corridor_t.glb) |
+| Couloir en croix | ![Couloir en croix](../docs/previews/asset_generation/corridor_cross.png) | [Télécharger](generated/corridor_cross.glb) |
+| Salle 4 × 4 | ![Salle 4 × 4](../docs/previews/asset_generation/room_4x4.png) | [Télécharger](generated/room_4x4.glb) |
+| Salle 6 × 6 avec piliers | ![Salle 6 × 6 avec piliers](../docs/previews/asset_generation/room_6x6_pillared.png) | [Télécharger](generated/room_6x6_pillared.glb) |
+| Grotte 6 × 6 | ![Grotte 6 × 6](../docs/previews/asset_generation/cave_6x6.png) | [Télécharger](generated/cave_6x6.glb) |
+| Boyau de mine | ![Boyau de mine](../docs/previews/asset_generation/mine_shaft.png) | [Télécharger](generated/mine_shaft.glb) |
+| Escalier | ![Escalier](../docs/previews/asset_generation/stairs_up.png) | [Télécharger](generated/stairs_up.glb) |
+
 ## Conventions PlayCanvas
 
 Ces valeurs reprennent `playcanvas/js/builder.js` :
