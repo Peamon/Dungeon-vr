@@ -50,14 +50,17 @@ Le dossier de sortie contient :
 | `mine_shaft` | 1 × 1 | nord, sud |
 | `stairs_up` | 1 × 1 | nord bas, sud haut |
 
-La grotte est une cavité radiale irrégulière avec deux galeries vers les ports.
+La grotte est une cavité ellipsoïdale irrégulière avec deux galeries elliptiques
+vers les ports.
 Elle est générée par **champ de distance signé et marching tetrahedra**, avec des
-vertices partagés et du bruit cohérent 3D. Le générateur vérifie automatiquement
-qu’il n’y a ni arêtes non manifold, ni triangles dégénérés, ni orientation incohérente ;
-seules les ouvertures des ports sont frontières.
+vertices partagés, des unions adoucies et du bruit cohérent 3D jusqu’aux ouvertures.
+Le générateur vérifie automatiquement qu’il n’y a ni arêtes non manifold, ni triangles
+dégénérés, ni orientation incohérente ; seules les ouvertures des ports sont frontières.
 Les modules `cave_corridor_*` s'étendent sur plusieurs cellules (2 à 4 pour les
 droits, 3 × 3 pour les jonctions). Ils utilisent le même générateur SDF avec un
-bruit multi-échelles et des ports rectangulaires de 3,2 × 3,2 m.
+bruit multi-échelles. Les ports logiques de référence restent de 3,2 × 3,2 m pour
+l’assemblage, mais leur contour maillé est arrondi et irrégulier ; les parois non
+connectées restent fermées.
 Le boyau de mine reprend un couloir rocheux avec des charpentes en bois.
 
 ## Aperçus du kit généré
@@ -107,7 +110,8 @@ Ces valeurs reprennent `playcanvas/js/builder.js` :
 - un niveau vaut **2 m** ;
 - les murs font **0,5 m** d’épaisseur ;
 - les planchers et plafonds font **1 m** d’épaisseur ;
-- les ouvertures font **3,2 m × 3,2 m** ;
+- les ports logiques font **3,2 m × 3,2 m** de référence ; leur contour rocheux
+  peut varier autour de cette enveloppe ;
 - les rotations d’assemblage sont de **0°, 90°, 180° et 270°** autour de `+Y`.
 
 L’origine d’un asset est le centre de son footprint au niveau du plancher bas.
@@ -141,4 +145,6 @@ ctest --test-dir /tmp/dungeon-asset-build --output-on-failure
 ```
 
 Les tests couvrent le déterminisme du bruit, la tuilage des textures, les projections
-triplanaires, les footprints, les ports, les niveaux d’escalier et la structure GLB/PNG.
+triplanaires, les footprints, les ports, les niveaux d’escalier, les contours organiques
+et la structure GLB/PNG. La topologie des grottes est également validée sur
+plusieurs graines.

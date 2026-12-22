@@ -36,6 +36,38 @@ const dungeon_assets::Port& findPort(const dungeon_assets::Asset& asset, const s
     throw std::runtime_error("missing port " + name);
 }
 
+void expectOrganicPort(const dungeon_assets::Asset& asset, const dungeon_assets::Port& port) {
+    const dungeon_assets::MeshPart& part = asset.parts.front();
+    std::map<std::pair<std::uint32_t, std::uint32_t>, int> edges;
+    for (std::size_t index = 0; index < part.indices.size(); index += 3) {
+        const std::uint32_t vertices[3]{part.indices[index], part.indices[index + 1], part.indices[index + 2]};
+        for (int edge = 0; edge < 3; ++edge) {
+            edges[std::minmax(vertices[edge], vertices[(edge + 1) % 3])]++;
+        }
+    }
+
+    const dungeon_assets::Vec3 position{port.position[0], port.position[1], port.position[2]};
+    const dungeon_assets::Vec3 normal{port.outerNormal[0], port.outerNormal[1], port.outerNormal[2]};
+    double minLateral = 1e9;
+    double maxLateral = -1e9;
+    int samples = 0;
+    for (const auto& entry : edges) {
+        if (entry.second != 1) continue;
+        for (std::uint32_t id : {entry.first.first, entry.first.second}) {
+            const dungeon_assets::Vec3& point = part.vertices[id].position;
+            if (std::abs(dungeon_assets::dot(point - position, normal)) > 0.6) continue;
+            const double lateral = std::abs(normal.z) > 0.5
+                ? std::abs(point.x - position.x) : std::abs(point.z - position.z);
+            if (point.y <= 0.75 || point.y >= 2.45 || lateral <= 0.4) continue;
+            minLateral = std::min(minLateral, lateral);
+            maxLateral = std::max(maxLateral, lateral);
+            ++samples;
+        }
+    }
+    expect(samples > 0 && maxLateral - minLateral > 0.08,
+           asset.name + " port " + port.id + " contour is still rectangular");
+}
+
 std::vector<std::uint8_t> readBytes(const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::binary);
     return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(input),
@@ -130,6 +162,7 @@ void testAssets() {
            "cave north port must remain on the assembly boundary");
     expect(std::abs(findPort(cave, "south").position[2] - 12.0) < 1e-9,
            "cave south port must remain on the assembly boundary");
+    for (const auto& port : cave.ports) expectOrganicPort(cave, port);
     const dungeon_assets::Bounds caveBounds = cave.bounds();
     expect(caveBounds.min.x > -12.0 && caveBounds.max.x < 12.0,
            "cave must not have square side walls");
@@ -156,7 +189,8 @@ void testAssets() {
         expect(asset.triangleCount() > 100, "cave corridor geometry is incomplete");
         for (const auto& port : asset.ports) {
             expect(std::abs(port.width - 3.2) < 1e-9 && std::abs(port.height - 3.2) < 1e-9,
-                   "cave corridor port must be rectangular 3.2 x 3.2");
+                   "cave corridor port metadata must match PlayCanvas");
+            expectOrganicPort(asset, port);
         }
     }
 
@@ -167,6 +201,29 @@ void testAssets() {
 
     const auto repeated = generator.generate();
     expect(repeated[0].triangleCount() == straight.triangleCount(), "asset generation is not deterministic");
+}
+
+void testCaveSeeds() {
+    const std::array<std::uint64_t, 3> seeds{{7, 42, 123456}};
+    const std::array<const char*, 7> caveAssets{{
+        "cave_6x6",
+        "cave_corridor_straight",
+        "cave_corridor_corner",
+        "cave_corridor_t",
+        "cave_corridor_cross",
+        "cave_corridor_straight_2x1",
+        "cave_corridor_straight_3x1",
+    }};
+    for (std::uint64_t seed : seeds) {
+        dungeon_assets::GeneratorOptions options;
+        options.seed = seed;
+        dungeon_assets::AssetGenerator generator(options);
+        const std::vector<dungeon_assets::Asset> assets = generator.generate();
+        for (const char* name : caveAssets) {
+            expect(findAsset(assets, name).triangleCount() > 100,
+                   std::string(name) + " is incomplete for seed " + std::to_string(seed));
+        }
+    }
 }
 
 void testExport() {
@@ -211,6 +268,7 @@ int main() {
         testNoise();
         testTriplanar();
         testAssets();
+        testCaveSeeds();
         testExport();
         std::cout << "All asset generation tests passed.\n";
         return 0;

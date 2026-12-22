@@ -252,6 +252,11 @@ double smoothStep(double edge0, double edge1, double value) {
     return t * t * (3.0 - 2.0 * t);
 }
 
+double smoothMin(double a, double b, double radius) {
+    const double h = std::max(radius - std::abs(a - b), 0.0) / radius;
+    return std::min(a, b) - h * h * radius * 0.25;
+}
+
 enum class CaveMode { Cavern, Corridor };
 
 class CaveMarcher {
@@ -276,17 +281,17 @@ public:
             halfWidth_ = options.cellSize * 3.0;
             halfDepth_ = options.cellSize * 3.0;
             wallHeight_ = options.wallHeight + 1.0;
-            nx_ = 32;
-            ny_ = 10;
-            nz_ = 32;
+            nx_ = 48;
+            ny_ = 16;
+            nz_ = 48;
         } else {
             assetKind_ = "corridor";
             halfWidth_ = footprint_[0] * options.cellSize * 0.5;
             halfDepth_ = footprint_[1] * options.cellSize * 0.5;
             wallHeight_ = options.wallHeight + 1.0;
-            nx_ = std::max(16, static_cast<int>(std::ceil(2.0 * halfWidth_ / 0.4)));
-            ny_ = 24;
-            nz_ = std::max(16, static_cast<int>(std::ceil(2.0 * halfDepth_ / 0.4)));
+            nx_ = std::max(20, static_cast<int>(std::ceil(2.0 * halfWidth_ / 0.35)));
+            ny_ = 30;
+            nz_ = std::max(20, static_cast<int>(std::ceil(2.0 * halfDepth_ / 0.35)));
         }
         stepX_ = 2.0 * halfWidth_ / nx_;
         stepY_ = (wallHeight_ + 2.0) / ny_;
@@ -383,52 +388,94 @@ private:
         return {-width * 0.5, 0.0, offset};
     }
 
-    double boxSdf(const Vec3& point, const Vec3& center, const Vec3& half) const {
+    double portInfluence(const Vec3& point, const DirectionInfo& info, int edgeCell) const {
+        const Vec3 port = portPosition(info, edgeCell);
+        const double lateral = std::abs(info.normal.z) > 0.5
+            ? std::abs(point.x - port.x) : std::abs(point.z - port.z);
+        const double lateralMask = 1.0 - smoothStep(kOpeningWidth * 0.5,
+                                                   kOpeningWidth * 0.5 + 0.65, lateral);
+        const double verticalMask = 1.0 - smoothStep(kOpeningHeight,
+                                                     kOpeningHeight + 0.8, point.y);
+        return lateralMask * verticalMask;
+    }
+
+    double noiseFactor(const Vec3& point) const {
+        double factor = smoothStep(0.0, 0.4, point.y);
+        for (const DirectionInfo& info : kDirections) {
+            const bool alongX = info.name == std::string("north") || info.name == std::string("south");
+            const double boundaryDistance = alongX
+                ? halfDepth_ - std::abs(point.z)
+                : halfWidth_ - std::abs(point.x);
+            double sideFactor = smoothStep(0.0, 0.7, boundaryDistance);
+            for (std::size_t index = 0; index < portDirections_.size(); ++index) {
+                if (portDirections_[index] == info.name) {
+                    sideFactor = std::max(sideFactor,
+                        portInfluence(point, info, portEdgeCells_[index]));
+                }
+            }
+            factor *= sideFactor;
+        }
+        return factor;
+    }
+
+    double ellipsoidSdf(const Vec3& point, const Vec3& center, const Vec3& radii) const {
         const Vec3 q{point.x - center.x, point.y - center.y, point.z - center.z};
-        const Vec3 d{std::abs(q.x) - half.x, std::abs(q.y) - half.y, std::abs(q.z) - half.z};
-        const Vec3 outside{std::max(d.x, 0.0), std::max(d.y, 0.0), std::max(d.z, 0.0)};
-        return length(outside) + std::min(std::max(d.x, std::max(d.y, d.z)), 0.0);
+        const Vec3 scaled{q.x / radii.x, q.y / radii.y, q.z / radii.z};
+        const double k0 = length(scaled);
+        const Vec3 derivative{scaled.x / radii.x, scaled.y / radii.y, scaled.z / radii.z};
+        const double k1 = length(derivative);
+        if (k1 < 1e-6) return -std::min(radii.x, std::min(radii.y, radii.z));
+        return k0 * (k0 - 1.0) / k1;
+    }
+
+    double capsuleSdf(const Vec3& point,
+                      const Vec3& start,
+                      const Vec3& end,
+                      double horizontalRadius,
+                      double verticalRadius) const {
+        const Vec3 segment = end - start;
+        const double segmentLengthSquared = dot(segment, segment);
+        double h = segmentLengthSquared > 1e-9
+            ? dot(point - start, segment) / segmentLengthSquared : 0.0;
+        h = std::max(0.0, std::min(1.0, h));
+        const Vec3 closest = start + segment * h;
+        const Vec3 q = point - closest;
+        const Vec3 scaled{q.x / horizontalRadius, q.y / verticalRadius, q.z / horizontalRadius};
+        const double k0 = length(scaled);
+        const Vec3 derivative{scaled.x / horizontalRadius,
+                              scaled.y / verticalRadius,
+                              scaled.z / horizontalRadius};
+        const double k1 = length(derivative);
+        if (k1 < 1e-6) return -std::min(horizontalRadius, verticalRadius);
+        return k0 * (k0 - 1.0) / k1;
+    }
+
+    double tunnelSdf(const Vec3& point, const DirectionInfo& info, int edgeCell) const {
+        const Vec3 port = portPosition(info, edgeCell);
+        const Vec3 origin = mode_ == CaveMode::Cavern
+            ? Vec3{port.x, 1.1, 0.0} : Vec3{0.0, 1.1, 0.0};
+        const Vec3 start = origin - info.normal * 1.5;
+        const Vec3 end{port.x, 1.1, port.z};
+        const Vec3 finish = end + info.normal * 2.0;
+        return capsuleSdf(point, start, finish, 1.65, 2.1);
     }
 
     double corridorSdf(const Vec3& point) const {
-        double result = 1e9;
-        for (std::size_t index = 0; index < portDirections_.size(); ++index) {
-            const DirectionInfo& info = direction(portDirections_[index]);
-            Vec3 end = portPosition(info, portEdgeCells_[index]);
-            end.y = 1.6;
-            end = end + info.normal * 0.5;
-            if (std::abs(info.normal.z) > 0.5) {
-                const double zMin = std::min(0.0, end.z);
-                const double zMax = std::max(0.0, end.z);
-                result = std::min(result, boxSdf(point,
-                    {end.x, 1.6, (zMin + zMax) * 0.5},
-                    {1.6, 1.6, (zMax - zMin) * 0.5}));
-            } else {
-                const double xMin = std::min(0.0, end.x);
-                const double xMax = std::max(0.0, end.x);
-                result = std::min(result, boxSdf(point,
-                    {(xMin + xMax) * 0.5, 1.6, end.z},
-                    {(xMax - xMin) * 0.5, 1.6, 1.6}));
-            }
+        double result = tunnelSdf(point, direction(portDirections_.front()), portEdgeCells_.front());
+        for (std::size_t index = 1; index < portDirections_.size(); ++index) {
+            result = smoothMin(result,
+                tunnelSdf(point, direction(portDirections_[index]), portEdgeCells_[index]), 0.9);
         }
-        result = std::min(result, boxSdf(point, {0.0, 1.6, 0.0}, {1.6, 1.6, 1.6}));
+        const double junction = ellipsoidSdf(point, {0.0, 1.1, 0.0}, {1.55, 2.1, 1.55});
+        result = smoothMin(result, junction, 0.8);
         result = std::max(result, -point.y);
 
-        double noiseFactor = smoothStep(0.0, 0.75, point.y);
-        for (std::size_t index = 0; index < portDirections_.size(); ++index) {
-            const DirectionInfo& info = direction(portDirections_[index]);
-            const Vec3 portPoint = portPosition(info, portEdgeCells_[index]);
-            const double normalDistance = dot(point - portPoint, info.normal);
-            noiseFactor *= smoothStep(0.0, 1.0, std::abs(normalDistance));
-        }
-        const double boundaryFactor = smoothStep(0.0, 0.75, halfWidth_ - std::abs(point.x)) *
-                                      smoothStep(0.0, 0.75, halfDepth_ - std::abs(point.z));
-        noiseFactor *= boundaryFactor;
-        const double broad = noise_.fbm3(point.x * 0.18 + 4.2, point.y * 0.18 - 1.7,
-                                         point.z * 0.18 + 8.3, 4) - 0.5;
-        const double detail = noise_.fbm3(point.x * 0.55 - 2.1, point.y * 0.55 + 5.4,
-                                          point.z * 0.55 - 3.7, 3) - 0.5;
-        result += (broad * 1.2 + detail * 0.5) * noiseFactor;
+        const double factor = noiseFactor(point);
+        const double broad = noise_.fbm3(point.x * 0.20 + 4.2, point.y * 0.20 - 1.7,
+                                         point.z * 0.20 + 8.3, 4) - 0.5;
+        const double detail = noise_.fbm3(point.x * 0.65 - 2.1, point.y * 0.65 + 5.4,
+                                          point.z * 0.65 - 3.7, 3) - 0.5;
+        result += (broad * 1.5 + detail * 0.65) * factor;
         return result;
     }
 
@@ -438,21 +485,19 @@ private:
         const double radiusX = halfWidth_ * 0.75;
         const double radiusY = wallHeight_;
         const double radiusZ = halfDepth_ * 0.75;
-        const Vec3 scaled{point.x / radiusX, point.y / radiusY, point.z / radiusZ};
-        double cave = (length(scaled) - 1.0) * 4.0;
-        const double portFactor = 1.0 - smoothStep(10.5, 11.5, std::abs(point.z));
-        const double floorFactor = smoothStep(0.0, 0.75, point.y);
-        const double noiseFactor = portFactor * floorFactor;
-        cave += (noise_.fbm3(point.x * 0.22 + 3.1, point.y * 0.22 - 7.2,
-                             point.z * 0.22 + 5.4, 4) - 0.5) * 1.1 * noiseFactor;
-        cave = std::max(cave, -point.y);
+        double result = ellipsoidSdf(point, {0.0, 0.0, 0.0}, {radiusX, radiusY, radiusZ});
+        for (std::size_t index = 0; index < portDirections_.size(); ++index) {
+            result = smoothMin(result,
+                tunnelSdf(point, direction(portDirections_[index]), portEdgeCells_[index]), 1.1);
+        }
+        result = std::max(result, -point.y);
 
-        const double portX = options_.cellSize * 0.5;
-        const double outerTunnel = boxSdf(point, {portX, 1.6, 0.0}, {1.6, 1.6, halfDepth_ + 2.0});
-        const double innerTunnel = boxSdf(point, {portX, 2.5, 0.0}, {2.5, 2.5, 8.0});
-        double result = std::min(cave, std::min(outerTunnel, innerTunnel));
-        result += (noise_.fbm3(point.x * 0.45 - 2.3, point.y * 0.45 + 4.1,
-                               point.z * 0.45 - 6.2, 3) - 0.5) * 0.35 * noiseFactor;
+        const double factor = noiseFactor(point);
+        const double broad = noise_.fbm3(point.x * 0.22 + 3.1, point.y * 0.22 - 7.2,
+                                         point.z * 0.22 + 5.4, 4) - 0.5;
+        const double detail = noise_.fbm3(point.x * 0.60 - 2.3, point.y * 0.60 + 4.1,
+                                          point.z * 0.60 - 6.2, 3) - 0.5;
+        result += (broad * 1.6 + detail * 0.7) * factor;
         return result;
     }
 
@@ -552,24 +597,15 @@ private:
             const Vec3 normal{port.outerNormal[0], port.outerNormal[1], port.outerNormal[2]};
             return std::make_tuple(position, normal);
         };
-        auto exactPort = [&](const Vec3& point, const Port& port) {
-            const auto [position, normal] = portData(port);
-            if (std::abs(dot(point - position, normal)) > 1e-3) return false;
-            const double lateral = std::abs(normal.z) > 0.5
-                ? std::abs(point.x - position.x) : std::abs(point.z - position.z);
-            return lateral <= port.width * 0.5 + 1e-3 &&
-                   point.y >= -1e-3 && point.y <= port.height + 1e-3;
-        };
         auto nearPort = [&](const Vec3& point, const Port& port) {
             const auto [position, normal] = portData(port);
             const double normalDistance = dot(point - position, normal);
             const double normalStep = std::abs(normal.x) > 0.5 ? stepX_ : stepZ_;
-            if (std::abs(normalDistance) > normalStep * 1.5) return false;
+            if (std::abs(normalDistance) > normalStep * 2.0) return false;
             const double lateral = std::abs(normal.z) > 0.5
                 ? std::abs(point.x - position.x) : std::abs(point.z - position.z);
-            const double lateralStep = std::abs(normal.z) > 0.5 ? stepX_ : stepZ_;
-            return lateral <= port.width * 0.5 + lateralStep * 1.5 &&
-                   point.y >= -stepY_ * 1.5 && point.y <= port.height + stepY_ * 1.5;
+            return lateral <= port.width * 0.5 + 0.9 &&
+                   point.y >= -stepY_ * 1.5 && point.y <= port.height + 0.9;
         };
 
         std::vector<bool> openPorts(asset.ports.size(), false);
@@ -582,12 +618,8 @@ private:
             bool matched = false;
             for (std::size_t index = 0; index < asset.ports.size(); ++index) {
                 const Port& port = asset.ports[index];
-                if (exactPort(a, port) && exactPort(b, port)) {
-                    openPorts[index] = true;
-                    matched = true;
-                    break;
-                }
                 if (nearPort(a, port) && nearPort(b, port)) {
+                    openPorts[index] = true;
                     matched = true;
                     break;
                 }
