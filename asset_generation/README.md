@@ -46,7 +46,8 @@ Le dossier de sortie contient :
 
 La grotte est une cavité radiale irrégulière avec deux galeries vers les ports.
 Son maillage est déformé par bruit cohérent 3D ; les zones autour des ports restent
-neutres pour préserver les raccords.
+neutres pour préserver les raccords. Des colliers de roche scellent les jonctions
+entre les galeries et la cavité.
 Le boyau de mine reprend un couloir rocheux avec des charpentes en bois.
 
 ## Aperçus du kit généré

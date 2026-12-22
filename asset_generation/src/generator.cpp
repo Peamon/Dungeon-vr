@@ -308,14 +308,6 @@ void deformCave(Asset& asset, const CoherentNoise& noise) {
     for (MeshPart& meshPart : asset.parts) deformCavePart(asset, meshPart, noise);
 }
 
-double angleDistance(double a, double b) {
-    const double pi = 3.14159265358979323846;
-    double difference = std::fmod(a - b, 2.0 * pi);
-    if (difference > pi) difference -= 2.0 * pi;
-    if (difference < -pi) difference += 2.0 * pi;
-    return std::abs(difference);
-}
-
 void addOrientedTriangle(Asset& asset,
                          const std::string& material,
                          const Vec3& a,
@@ -367,21 +359,27 @@ void addCaveDome(Asset& asset, const CoherentNoise& noise) {
             grid[latitude][longitude] = {x, y, z};
         }
     }
+    const Port* northPort = findPort(asset, "north");
+    const Port* southPort = findPort(asset, "south");
+    const double portX = northPort != nullptr ? northPort->position[0] : 0.0;
+    const double openingHalf = northPort != nullptr ? northPort->width * 0.5 : 1.6;
+    const double openingHeight = northPort != nullptr ? northPort->height : 3.2;
     for (int latitude = 0; latitude < latitudeSegments; ++latitude) {
         for (int longitude = 0; longitude < longitudeSegments; ++longitude) {
-            const double phi = -pi * 0.5 + pi * (latitude + 0.5) / latitudeSegments;
-            const double theta = 2.0 * pi * (longitude + 0.5) / longitudeSegments;
-            const double centerY = radiusY * std::sin(phi);
-            const bool tunnelOpening = phi > 0.0 && centerY < asset.wallHeight &&
-                (angleDistance(theta, pi * 0.5) < 0.32 ||
-                 angleDistance(theta, -pi * 0.5) < 0.32);
-            if (tunnelOpening) continue;
-            const std::string material = centerY < 0.0 ? "floor" : "rock";
-            addOrientedQuad(asset, material,
-                            grid[latitude][longitude],
-                            grid[latitude][longitude + 1],
-                            grid[latitude + 1][longitude + 1],
-                            grid[latitude + 1][longitude]);
+            const Vec3& a = grid[latitude][longitude];
+            const Vec3& b = grid[latitude][longitude + 1];
+            const Vec3& c = grid[latitude + 1][longitude + 1];
+            const Vec3& d = grid[latitude + 1][longitude];
+            const Vec3 center{(a.x + b.x + c.x + d.x) * 0.25,
+                              (a.y + b.y + c.y + d.y) * 0.25,
+                              (a.z + b.z + c.z + d.z) * 0.25};
+            const bool nearOpeningX = std::abs(center.x - portX) < openingHalf + 0.35;
+            const bool nearOpeningY = center.y > 0.2 && center.y < openingHeight + 0.35;
+            const bool northOpening = nearOpeningX && nearOpeningY && center.z < -radiusZ * 0.75;
+            const bool southOpening = nearOpeningX && nearOpeningY && center.z > radiusZ * 0.75;
+            if ((northPort != nullptr && northOpening) || (southPort != nullptr && southOpening)) continue;
+            const std::string material = latitude < latitudeSegments / 2 ? "floor" : "rock";
+            addOrientedQuad(asset, material, a, b, c, d);
         }
     }
 }
@@ -418,6 +416,30 @@ void addCaveTunnel(Asset& asset, int sign) {
         {xRight - strip, asset.wallHeight, zMax});
 }
 
+void addCaveJunctionCollar(Asset& asset, int sign) {
+    const Port* port = findPort(asset, sign < 0 ? "north" : "south");
+    if (port == nullptr) return;
+    const double halfDepth = asset.footprintCells[1] * asset.cellSize * 0.5;
+    const double portX = port->position[0];
+    const double innerHalfWidth = 2.0;
+    const double outerHalfWidth = 3.0;
+    const double innerHeight = asset.wallHeight;
+    const double outerHeight = asset.wallHeight + 1.0;
+    const double zCenter = sign * (halfDepth - 3.5);
+    const double zMin = zCenter - 2.5;
+    const double zMax = zCenter + 2.5;
+    const double xLeft = portX - innerHalfWidth;
+    const double xRight = portX + innerHalfWidth;
+    box(asset, "floor", {portX - outerHalfWidth, -0.5, zMin},
+        {portX + outerHalfWidth, 0.0, zMax});
+    box(asset, "rock", {portX - outerHalfWidth, 0.0, zMin},
+        {xLeft, outerHeight, zMax});
+    box(asset, "rock", {xRight, 0.0, zMin},
+        {portX + outerHalfWidth, outerHeight, zMax});
+    box(asset, "rock", {xLeft, innerHeight, zMin},
+        {xRight, outerHeight, zMax});
+}
+
 Asset buildCave(const GeneratorOptions& options, const CoherentNoise& noise) {
     Asset asset = makeAsset("cave_6x6", "cave", {6, 6}, options);
     asset.wallHeight = options.wallHeight + 1.0;
@@ -427,6 +449,8 @@ Asset buildCave(const GeneratorOptions& options, const CoherentNoise& noise) {
     addCaveTunnel(asset, -1);
     addCaveTunnel(asset, 1);
     deformCave(asset, noise);
+    addCaveJunctionCollar(asset, -1);
+    addCaveJunctionCollar(asset, 1);
     return asset;
 }
 
