@@ -69,6 +69,18 @@ textures de 128 × 128 pixels. Les aperçus ci-dessous sont des rendus PNG textu
 | Boyau de mine | ![Boyau de mine](../docs/previews/asset_generation/mine_shaft.png) | [Télécharger](generated/mine_shaft.glb) |
 | Escalier | ![Escalier](../docs/previews/asset_generation/stairs_up.png) | [Télécharger](generated/stairs_up.glb) |
 
+## Vues à 360° de l’intérieur
+
+Huit vues intérieures générées à **45° d’intervalle** depuis le centre de la grotte.
+
+![Planche contact des huit vues à 360°](../docs/previews/asset_generation/cave_6x6_360_contact.png)
+
+| 0° | 45° | 90° | 135° |
+|---|---|---|---|
+| ![Vue 0°](../docs/previews/asset_generation/cave_6x6_view_000.png) | ![Vue 45°](../docs/previews/asset_generation/cave_6x6_view_045.png) | ![Vue 90°](../docs/previews/asset_generation/cave_6x6_view_090.png) | ![Vue 135°](../docs/previews/asset_generation/cave_6x6_view_135.png) |
+| 180° | 225° | 270° | 315° |
+| ![Vue 180°](../docs/previews/asset_generation/cave_6x6_view_180.png) | ![Vue 225°](../docs/previews/asset_generation/cave_6x6_view_225.png) | ![Vue 270°](../docs/previews/asset_generation/cave_6x6_view_270.png) | ![Vue 315°](../docs/previews/asset_generation/cave_6x6_view_315.png) |
+
 ## Conventions PlayCanvas
 
 Ces valeurs reprennent `playcanvas/js/builder.js` :

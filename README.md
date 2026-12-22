@@ -33,6 +33,10 @@ Simulation de référence (graine 1996, 10 salles, 3 grottes) :
 Les neuf GLB et les textures sont versionnés dans [`asset_generation/generated/`](asset_generation/generated/).
 Voir les [aperçus et téléchargements du kit](asset_generation/README.md).
 
+### Grotte en 360°
+
+![Huit vues intérieures de la grotte à 45° d’intervalle](docs/previews/asset_generation/cave_6x6_360_contact.png)
+
 ## Algorithmique (commun aux deux portages)
 
 - **Graine** → `System.Random(seed)` (portage `NetRandom` bit-à-bit en JS).
