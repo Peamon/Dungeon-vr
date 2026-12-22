@@ -174,6 +174,15 @@ std::uint8_t channel(double value) {
     return static_cast<std::uint8_t>(std::max(0.0, std::min(255.0, std::round(value))));
 }
 
+double pixelGrain(int x, int y, std::uint64_t seed) {
+    std::uint64_t value = seed + static_cast<std::uint64_t>(x) * 0x9e3779b97f4a7c15ULL
+                        + static_cast<std::uint64_t>(y) * 0xbf58476d1ce4e5b9ULL;
+    value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    value = (value ^ (value >> 27)) * 0x94d049bb133111ebULL;
+    value ^= value >> 31;
+    return static_cast<double>(value >> 11) * (1.0 / 9007199254740992.0) - 0.5;
+}
+
 Bytes makeTexture(int size, int kind, std::uint64_t seed) {
     CoherentNoise noise(seed);
     Bytes rgb(static_cast<std::size_t>(size) * size * 3);
@@ -183,31 +192,33 @@ Bytes makeTexture(int size, int kind, std::uint64_t seed) {
             const double u = (x + 0.5) / size;
             const double v = (y + 0.5) / size;
             const double broad = noise.tileableFbm2(u, v, 4, 5);
-            const double detail = noise.tileableFbm2(u + 0.37, v + 0.11, 16, 3);
+            const double detail = noise.tileableFbm2(u + 0.37, v + 0.11, 32, 4);
+            const double grain = pixelGrain(x, y, seed + kind * 0x9e3779b97f4a7c15ULL);
             double r = 0.0;
             double g = 0.0;
             double b = 0.0;
             if (kind == 0) {
                 const double crack = std::abs(noise.tileableFbm2(u + 0.5, v + 0.5, 8, 3) - 0.5);
-                double base = 70.0 + broad * 75.0 + (detail - 0.5) * 20.0;
-                if (crack < 0.025) base *= 0.55;
+                double base = 50.0 + broad * 80.0 + (detail - 0.5) * 70.0 + grain * 25.0;
+                if (crack < 0.035) base *= 0.45;
+                if (detail > 0.78) base += 25.0;
                 r = base * 1.08;
                 g = base;
                 b = base * 0.88;
             } else if (kind == 1) {
-                double base = 45.0 + broad * 60.0;
-                if (detail > 0.72) base += 25.0;
+                double base = 35.0 + broad * 65.0 + (detail - 0.5) * 55.0 + grain * 20.0;
+                if (grain > 0.35) base += 35.0;
                 r = base * 1.1;
                 g = base * 0.95;
                 b = base * 0.75;
             } else if (kind == 2) {
-                const double grain = 0.5 + 0.5 * std::sin(2.0 * pi * (u * 8.0 + broad * 0.25));
-                const double base = 70.0 + grain * 70.0 + broad * 20.0;
+                const double bands = 0.5 + 0.5 * std::sin(2.0 * pi * (u * 12.0 + broad * 0.35));
+                const double base = 55.0 + bands * 90.0 + (detail - 0.5) * 35.0 + grain * 15.0;
                 r = base * 1.25;
                 g = base * 0.75;
                 b = base * 0.45;
             } else {
-                const double base = 60.0 + broad * 70.0 + (detail - 0.5) * 15.0;
+                const double base = 50.0 + broad * 75.0 + (detail - 0.5) * 45.0 + grain * 20.0;
                 r = base * 1.15;
                 g = base * 0.9;
                 b = base * 0.65;
@@ -349,16 +360,17 @@ void writeGlb(const std::filesystem::path& path,
               << "\",\"mimeType\":\"image/png\",\"bufferView\":" << view << '}';
         imageJson.push_back(image.str());
     }
-    const std::uint32_t bufferLength = static_cast<std::uint32_t>(binary.size());
     align4(binary);
+    const std::uint32_t bufferLength = static_cast<std::uint32_t>(binary.size());
 
     std::vector<std::string> materials;
     std::vector<std::string> textures;
     for (std::size_t index = 0; index < kTextures.size(); ++index) {
         std::ostringstream material;
         material << "{\"name\":\"" << kTextures[index].name
-                 << "\",\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":" << index
+                 << "\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,1,1,1],\"baseColorTexture\":{\"index\":" << index
                  << "},\"metallicFactor\":0,\"roughnessFactor\":0.9}"
+                 << ",\"doubleSided\":true,\"alphaMode\":\"OPAQUE\""
                  << ",\"extras\":{\"triplanar\":true,\"uvScale\":0.25}}";
         materials.push_back(material.str());
         std::ostringstream texture;

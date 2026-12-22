@@ -129,6 +129,9 @@ void testExport() {
     expect(glb.size() > 1000, "GLB is unexpectedly small");
     expect(glb[0] == 'g' && glb[1] == 'l' && glb[2] == 'T' && glb[3] == 'F', "GLB magic is wrong");
     expect(glb[4] == 2 && glb[5] == 0 && glb[6] == 0 && glb[7] == 0, "GLB version is wrong");
+    const std::string glbText(glb.begin(), glb.end());
+    expect(glbText.find("baseColorFactor") != std::string::npos, "GLB material lacks baseColorFactor");
+    expect(glbText.find("doubleSided") != std::string::npos, "GLB material is not double-sided");
     const auto png = readBytes(texturePath);
     expect(png.size() > 8 && png[0] == 137 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G',
            "PNG signature is wrong");
