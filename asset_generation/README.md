@@ -66,7 +66,7 @@ Le boyau de mine reprend un couloir rocheux avec des charpentes en bois.
 ## Aperçus du kit généré
 
 Le dossier `generated/` contient le kit complet généré avec la graine 1996 et des
-textures de 128 × 128 pixels. Les aperçus ci-dessous sont des rendus PNG texturés en vue intérieure.
+textures de 256 × 256 pixels. Les aperçus ci-dessous sont des rendus PNG texturés en vue intérieure.
 
 | Module | Aperçu | GLB |
 |---|---|---|
