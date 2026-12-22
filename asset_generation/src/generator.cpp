@@ -7,6 +7,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -251,14 +252,42 @@ double smoothStep(double edge0, double edge1, double value) {
     return t * t * (3.0 - 2.0 * t);
 }
 
+enum class CaveMode { Cavern, Corridor };
+
 class CaveMarcher {
 public:
     CaveMarcher(const GeneratorOptions& options, const CoherentNoise& noise)
-        : options_(options), noise_(noise), halfWidth_(options.cellSize * 3.0),
-          halfDepth_(options.cellSize * 3.0), wallHeight_(options.wallHeight + 1.0) {
-        nx_ = 32;
-        ny_ = 10;
-        nz_ = 32;
+        : CaveMarcher(options, noise, CaveMode::Cavern, "cave_6x6", {"north", "south"}) {}
+
+    CaveMarcher(const GeneratorOptions& options,
+                const CoherentNoise& noise,
+                CaveMode mode,
+                const std::string& name,
+                const std::vector<std::string>& ports)
+        : options_(options), noise_(noise), mode_(mode), portDirections_(ports), assetName_(name) {
+        if (mode_ == CaveMode::Cavern) {
+            assetKind_ = "cave";
+            footprint_ = {6, 6};
+            halfWidth_ = options.cellSize * 3.0;
+            halfDepth_ = options.cellSize * 3.0;
+            wallHeight_ = options.wallHeight + 1.0;
+            nx_ = 32;
+            ny_ = 10;
+            nz_ = 32;
+        } else {
+            assetKind_ = "corridor";
+            footprint_ = {1, 1};
+            halfWidth_ = options.cellSize * 0.5;
+            halfDepth_ = options.cellSize * 0.5;
+            wallHeight_ = options.wallHeight + 1.0;
+            nx_ = 16;
+            ny_ = 24;
+            nz_ = 16;
+        }
+        stepX_ = 2.0 * halfWidth_ / nx_;
+        stepY_ = (wallHeight_ + 2.0) / ny_;
+        stepZ_ = 2.0 * halfDepth_ / nz_;
+
         const std::size_t count = static_cast<std::size_t>(nx_ + 1) * (ny_ + 1) * (nz_ + 1);
         positions_.resize(count);
         values_.resize(count);
@@ -312,7 +341,7 @@ public:
             if (dot(normal, gradient(center)) > 0.0) std::swap(indices[index + 1], indices[index + 2]);
         }
 
-        MeshPart cavePart("cave", "rock", kUvScale);
+        MeshPart cavePart(assetName_, "rock", kUvScale);
         cavePart.vertices.resize(edgePositions_.size());
         const TriplanarMapper mapper(kUvScale);
         for (std::size_t index = 0; index < edgePositions_.size(); ++index) {
@@ -322,10 +351,12 @@ public:
         }
         cavePart.indices = std::move(indices);
 
-        Asset asset = makeAsset("cave_6x6", "cave", {6, 6}, options_);
+        Asset asset = makeAsset(assetName_, assetKind_, footprint_, options_);
         asset.wallHeight = wallHeight_;
-        addPort(asset, "north", asset.footprintCells[0] / 2);
-        addPort(asset, "south", asset.footprintCells[0] / 2);
+        for (const std::string& port : portDirections_) {
+            const int edgeCell = mode_ == CaveMode::Cavern ? footprint_[0] / 2 : 0;
+            addPort(asset, port, edgeCell);
+        }
         asset.parts.push_back(std::move(cavePart));
         validate(asset);
         return asset;
@@ -336,6 +367,13 @@ private:
         return (k * (ny_ + 1) + j) * (nx_ + 1) + i;
     }
 
+    Vec3 portPosition(const DirectionInfo& info) const {
+        if (info.name == std::string("north")) return {0.0, 0.0, -halfDepth_};
+        if (info.name == std::string("south")) return {0.0, 0.0, halfDepth_};
+        if (info.name == std::string("east")) return {halfWidth_, 0.0, 0.0};
+        return {-halfWidth_, 0.0, 0.0};
+    }
+
     double boxSdf(const Vec3& point, const Vec3& center, const Vec3& half) const {
         const Vec3 q{point.x - center.x, point.y - center.y, point.z - center.z};
         const Vec3 d{std::abs(q.x) - half.x, std::abs(q.y) - half.y, std::abs(q.z) - half.z};
@@ -343,7 +381,42 @@ private:
         return length(outside) + std::min(std::max(d.x, std::max(d.y, d.z)), 0.0);
     }
 
+    double capsuleSdf(const Vec3& point, const Vec3& start, const Vec3& end, double radius) const {
+        const Vec3 ba = end - start;
+        const Vec3 pa = point - start;
+        const double denominator = dot(ba, ba);
+        const double h = denominator > 0.0 ? std::max(0.0, std::min(1.0, dot(pa, ba) / denominator)) : 0.0;
+        return length(pa - ba * h) - radius;
+    }
+
+    double corridorSdf(const Vec3& point) const {
+        const Vec3 center{0.0, 1.6, 0.0};
+        double result = 1e9;
+        for (const std::string& port : portDirections_) {
+            const DirectionInfo& info = direction(port);
+            Vec3 end = portPosition(info);
+            end.y = 1.6;
+            end = end + info.normal * 0.5;
+            result = std::min(result, capsuleSdf(point, center, end, 1.6));
+        }
+        result = std::min(result, length(point - center) - 1.6);
+        result = std::max(result, -point.y);
+
+        double noiseFactor = smoothStep(0.0, 0.75, point.y);
+        for (const std::string& port : portDirections_) {
+            const DirectionInfo& info = direction(port);
+            const Vec3 portPoint = portPosition(info);
+            const double normalDistance = dot(point - portPoint, info.normal);
+            noiseFactor *= smoothStep(0.0, 1.0, std::abs(normalDistance));
+        }
+        result += (noise_.fbm3(point.x * 0.35 + 4.2, point.y * 0.35 - 1.7,
+                               point.z * 0.35 + 8.3, 3) - 0.5) * 0.45 * noiseFactor;
+        return result;
+    }
+
     double sdf(const Vec3& point) const {
+        if (mode_ == CaveMode::Corridor) return corridorSdf(point);
+
         const double radiusX = halfWidth_ * 0.75;
         const double radiusY = wallHeight_;
         const double radiusZ = halfDepth_ * 0.75;
@@ -403,7 +476,7 @@ private:
             const Vec3& pa = edgePositions_[a];
             const Vec3& pb = edgePositions_[b];
             const Vec3& pc = edgePositions_[c];
-            if (length(cross(pb - pa, pc - pa)) < 1e-9) return;
+            if (length(cross(pb - pa, pc - pa)) < 1e-10) return;
             indices.push_back(a);
             indices.push_back(b);
             indices.push_back(c);
@@ -456,37 +529,59 @@ private:
             }
         }
 
-        const Port* port = findPort(asset, "north");
-        const double portX = port != nullptr ? port->position[0] : 0.0;
-        const double openingHalf = port != nullptr ? port->width * 0.5 : 1.6;
-        const double openingHeight = port != nullptr ? port->height : 3.2;
-        const double stepX = 2.0 * halfWidth_ / nx_;
-        const double stepY = (wallHeight_ + 2.0) / ny_;
-        const double stepZ = 2.0 * halfDepth_ / nz_;
-        auto nearPort = [&](const Vec3& point) {
-            return std::abs(std::abs(point.z) - halfDepth_) <= stepZ * 1.5 &&
-                   std::abs(point.x - portX) <= openingHalf + stepX * 1.5 &&
-                   point.y >= -stepY * 1.5 && point.y <= openingHeight + stepY * 1.5;
+        auto portData = [&](const Port& port) {
+            const Vec3 position{port.position[0], port.position[1], port.position[2]};
+            const Vec3 normal{port.outerNormal[0], port.outerNormal[1], port.outerNormal[2]};
+            return std::make_tuple(position, normal);
+        };
+        auto exactPort = [&](const Vec3& point, const Port& port) {
+            const auto [position, normal] = portData(port);
+            if (std::abs(dot(point - position, normal)) > 1e-3) return false;
+            const double lateral = std::abs(normal.z) > 0.5
+                ? std::abs(point.x - position.x) : std::abs(point.z - position.z);
+            return lateral <= port.width * 0.5 + 1e-3 &&
+                   point.y >= -1e-3 && point.y <= port.height + 1e-3;
+        };
+        auto nearPort = [&](const Vec3& point, const Port& port) {
+            const auto [position, normal] = portData(port);
+            const double normalDistance = dot(point - position, normal);
+            const double normalStep = std::abs(normal.x) > 0.5 ? stepX_ : stepZ_;
+            if (std::abs(normalDistance) > normalStep * 1.5) return false;
+            const double lateral = std::abs(normal.z) > 0.5
+                ? std::abs(point.x - position.x) : std::abs(point.z - position.z);
+            const double lateralStep = std::abs(normal.z) > 0.5 ? stepX_ : stepZ_;
+            return lateral <= port.width * 0.5 + lateralStep * 1.5 &&
+                   point.y >= -stepY_ * 1.5 && point.y <= port.height + stepY_ * 1.5;
         };
 
-        bool northOpen = false;
-        bool southOpen = false;
+        std::vector<bool> openPorts(asset.ports.size(), false);
         for (const auto& entry : edges) {
             if (entry.second > 2) throw std::runtime_error("non-manifold cave edge");
             if (entry.second != 1) continue;
             const Vec3& a = part.vertices[entry.first.first].position;
             const Vec3& b = part.vertices[entry.first.second].position;
-            const bool north = std::abs(a.z + halfDepth_) < 1e-3 && std::abs(b.z + halfDepth_) < 1e-3;
-            const bool south = std::abs(a.z - halfDepth_) < 1e-3 && std::abs(b.z - halfDepth_) < 1e-3;
-            if (!north && !south && !(nearPort(a) && nearPort(b))) {
+            bool matched = false;
+            for (std::size_t index = 0; index < asset.ports.size(); ++index) {
+                const Port& port = asset.ports[index];
+                if (exactPort(a, port) && exactPort(b, port)) {
+                    openPorts[index] = true;
+                    matched = true;
+                    break;
+                }
+                if (nearPort(a, port) && nearPort(b, port)) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
                 throw std::runtime_error("unexpected cave boundary hole at (" +
                     std::to_string(a.x) + "," + std::to_string(a.y) + "," + std::to_string(a.z) + ") to (" +
                     std::to_string(b.x) + "," + std::to_string(b.y) + "," + std::to_string(b.z) + ")");
             }
-            northOpen = northOpen || north;
-            southOpen = southOpen || south;
         }
-        if (!northOpen || !southOpen) throw std::runtime_error("cave ports are not open");
+        for (bool open : openPorts) {
+            if (!open) throw std::runtime_error("cave port is not open");
+        }
 
         for (std::size_t index = 0; index < part.indices.size(); index += 3) {
             const Vec3& a = part.vertices[part.indices[index]].position;
@@ -504,9 +599,17 @@ private:
 
     GeneratorOptions options_;
     const CoherentNoise& noise_;
-    double halfWidth_;
-    double halfDepth_;
-    double wallHeight_;
+    CaveMode mode_;
+    std::vector<std::string> portDirections_;
+    std::string assetName_;
+    std::string assetKind_;
+    std::array<int, 2> footprint_{1, 1};
+    double halfWidth_ = 0.0;
+    double halfDepth_ = 0.0;
+    double wallHeight_ = 0.0;
+    double stepX_ = 0.0;
+    double stepY_ = 0.0;
+    double stepZ_ = 0.0;
     int nx_ = 0;
     int ny_ = 0;
     int nz_ = 0;
@@ -518,6 +621,14 @@ private:
 
 Asset buildCave(const GeneratorOptions& options, const CoherentNoise& noise) {
     CaveMarcher marcher(options, noise);
+    return marcher.build();
+}
+
+Asset buildCaveCorridor(const std::string& name,
+                        const std::vector<std::string>& ports,
+                        const GeneratorOptions& options,
+                        const CoherentNoise& noise) {
+    CaveMarcher marcher(options, noise, CaveMode::Corridor, name, ports);
     return marcher.build();
 }
 
@@ -575,6 +686,10 @@ std::vector<Asset> AssetGenerator::generate() const {
     assets.push_back(buildCave(options_, CoherentNoise(rng.next())));
     assets.push_back(buildMineShaft(options_, CoherentNoise(rng.next())));
     assets.push_back(buildStairs(options_, CoherentNoise(rng.next())));
+    assets.push_back(buildCaveCorridor("cave_corridor_straight", {"north", "south"}, options_, CoherentNoise(rng.next())));
+    assets.push_back(buildCaveCorridor("cave_corridor_corner", {"north", "east"}, options_, CoherentNoise(rng.next())));
+    assets.push_back(buildCaveCorridor("cave_corridor_t", {"north", "east", "west"}, options_, CoherentNoise(rng.next())));
+    assets.push_back(buildCaveCorridor("cave_corridor_cross", {"north", "east", "south", "west"}, options_, CoherentNoise(rng.next())));
     return assets;
 }
 

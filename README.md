@@ -30,7 +30,7 @@ Simulation de référence (graine 1996, 10 salles, 3 grottes) :
 | Grotte 6 × 6 (vue extérieure) | Boyau de mine |
 | ![Grotte 6 × 6 en vue extérieure](docs/previews/asset_generation/cave_6x6.png) | ![Boyau de mine](docs/previews/asset_generation/mine_shaft.png) |
 
-Les neuf GLB et les textures sont versionnés dans [`asset_generation/generated/`](asset_generation/generated/).
+Les treize GLB et les textures sont versionnés dans [`asset_generation/generated/`](asset_generation/generated/).
 Voir les [aperçus et téléchargements du kit](asset_generation/README.md).
 
 ### Grotte en 360°

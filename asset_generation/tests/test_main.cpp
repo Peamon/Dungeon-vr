@@ -80,7 +80,7 @@ void testAssets() {
     options.seed = 1996;
     dungeon_assets::AssetGenerator generator(options);
     const std::vector<dungeon_assets::Asset> assets = generator.generate();
-    expect(assets.size() == 9, "expected nine modular assets");
+    expect(assets.size() == 13, "expected thirteen modular assets");
 
     const auto& straight = findAsset(assets, "corridor_straight");
     expect(straight.ports.size() == 2, "straight corridor must have two ports");
@@ -132,6 +132,17 @@ void testAssets() {
     const dungeon_assets::Bounds caveBounds = cave.bounds();
     expect(caveBounds.min.x > -12.0 && caveBounds.max.x < 12.0,
            "cave must not have square side walls");
+    const std::vector<std::pair<std::string, std::size_t>> caveCorridors{
+        {"cave_corridor_straight", 2}, {"cave_corridor_corner", 2},
+        {"cave_corridor_t", 3}, {"cave_corridor_cross", 4},
+    };
+    for (const auto& [name, portCount] : caveCorridors) {
+        const auto& asset = findAsset(assets, name);
+        expect(asset.kind == "corridor", "cave corridor has the wrong kind");
+        expect(asset.ports.size() == portCount, "cave corridor has the wrong port count");
+        expect(asset.triangleCount() > 100, "cave corridor geometry is incomplete");
+    }
+
     const auto& mine = findAsset(assets, "mine_shaft");
     bool hasWood = false;
     for (const auto& part : mine.parts) hasWood = hasWood || part.material == "wood";

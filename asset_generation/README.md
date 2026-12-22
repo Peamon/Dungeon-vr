@@ -38,6 +38,10 @@ Le dossier de sortie contient :
 | `corridor_corner` | 1 × 1 | nord, est |
 | `corridor_t` | 1 × 1 | nord, est, ouest |
 | `corridor_cross` | 1 × 1 | les quatre directions |
+| `cave_corridor_straight` | 1 × 1 | nord, sud |
+| `cave_corridor_corner` | 1 × 1 | nord, est |
+| `cave_corridor_t` | 1 × 1 | nord, est, ouest |
+| `cave_corridor_cross` | 1 × 1 | les quatre directions |
 | `room_4x4` | 4 × 4 | les quatre directions |
 | `room_6x6_pillared` | 6 × 6 | les quatre directions |
 | `cave_6x6` | 6 × 6 | nord, sud |
@@ -49,6 +53,8 @@ Elle est générée par **champ de distance signé et marching tetrahedra**, ave
 vertices partagés et du bruit cohérent 3D. Le générateur vérifie automatiquement
 qu’il n’y a ni arêtes non manifold, ni triangles dégénérés, ni orientation incohérente ;
 seules les ouvertures des ports sont frontières.
+Les quatre modules `cave_corridor_*` utilisent le même générateur pour produire
+des corridors organiques avec des parois et un plafond irréguliers.
 Le boyau de mine reprend un couloir rocheux avec des charpentes en bois.
 
 ## Aperçus du kit généré
@@ -62,6 +68,10 @@ textures de 128 × 128 pixels. Les aperçus ci-dessous sont des rendus PNG textu
 | Couloir en angle | ![Couloir en angle](../docs/previews/asset_generation/corridor_corner.png) | [Télécharger](generated/corridor_corner.glb) |
 | Couloir en T | ![Couloir en T](../docs/previews/asset_generation/corridor_t.png) | [Télécharger](generated/corridor_t.glb) |
 | Couloir en croix | ![Couloir en croix](../docs/previews/asset_generation/corridor_cross.png) | [Télécharger](generated/corridor_cross.glb) |
+| Couloir cave droit | ![Couloir cave droit](../docs/previews/asset_generation/cave_corridor_straight.png) | [Télécharger](generated/cave_corridor_straight.glb) |
+| Couloir cave en angle | ![Couloir cave en angle](../docs/previews/asset_generation/cave_corridor_corner.png) | [Télécharger](generated/cave_corridor_corner.glb) |
+| Couloir cave en T | ![Couloir cave en T](../docs/previews/asset_generation/cave_corridor_t.png) | [Télécharger](generated/cave_corridor_t.glb) |
+| Couloir cave en croix | ![Couloir cave en croix](../docs/previews/asset_generation/cave_corridor_cross.png) | [Télécharger](generated/cave_corridor_cross.glb) |
 | Salle 4 × 4 | ![Salle 4 × 4](../docs/previews/asset_generation/room_4x4.png) | [Télécharger](generated/room_4x4.glb) |
 | Salle 6 × 6 avec piliers | ![Salle 6 × 6 avec piliers](../docs/previews/asset_generation/room_6x6_pillared.png) | [Télécharger](generated/room_6x6_pillared.glb) |
 | Grotte 6 × 6 (vue extérieure) | ![Grotte 6 × 6 en vue extérieure](../docs/previews/asset_generation/cave_6x6.png) | [Télécharger](generated/cave_6x6.glb) |
