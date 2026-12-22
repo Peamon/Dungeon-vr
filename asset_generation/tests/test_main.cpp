@@ -3,6 +3,7 @@
 #include "dungeon_assets/mesh.hpp"
 #include "dungeon_assets/noise.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -99,6 +100,20 @@ void testAssets() {
 
     const auto& cave = findAsset(assets, "cave_6x6");
     expect(cave.ports.size() == 2 && cave.triangleCount() > 100, "cave geometry is incomplete");
+    double floorMin = 0.0;
+    double floorMax = 0.0;
+    for (const auto& part : cave.parts) {
+        if (part.material != "floor") continue;
+        for (const auto& vertex : part.vertices) {
+            floorMin = std::min(floorMin, vertex.position.y);
+            floorMax = std::max(floorMax, vertex.position.y);
+        }
+    }
+    expect(floorMax - floorMin > 0.5, "cave floor must be deformed by coherent noise");
+    expect(std::abs(findPort(cave, "north").position[2] + 12.0) < 1e-9,
+           "cave north port must remain on the assembly boundary");
+    expect(std::abs(findPort(cave, "south").position[2] - 12.0) < 1e-9,
+           "cave south port must remain on the assembly boundary");
     const auto& mine = findAsset(assets, "mine_shaft");
     bool hasWood = false;
     for (const auto& part : mine.parts) hasWood = hasWood || part.material == "wood";

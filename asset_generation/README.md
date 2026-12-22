@@ -44,7 +44,8 @@ Le dossier de sortie contient :
 | `mine_shaft` | 1 × 1 | nord, sud |
 | `stairs_up` | 1 × 1 | nord bas, sud haut |
 
-Les parois de la grotte et de son plafond sont déformées par bruit fractal cohérent.
+Le sol, les parois et le plafond de la grotte sont subdivisionnés puis déformés par
+bruit cohérent 3D. Les zones autour des ports restent neutres pour préserver les raccords.
 Le boyau de mine reprend un couloir rocheux avec des charpentes en bois.
 
 ## Aperçus du kit généré

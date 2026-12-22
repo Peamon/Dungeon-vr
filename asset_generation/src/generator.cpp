@@ -124,30 +124,35 @@ void addWallPanel(Asset& asset,
                   bool organic) {
     if (horizontalMax - horizontalMin <= 1e-6 || verticalMax - verticalMin <= 1e-6) return;
     const bool alongX = info.name == std::string("north") || info.name == std::string("south");
-    const int segments = organic ? std::max(1, static_cast<int>(std::ceil((horizontalMax - horizontalMin) / 1.5))) : 1;
+    const int horizontalSegments = organic
+        ? std::max(1, static_cast<int>(std::ceil((horizontalMax - horizontalMin) / 1.5))) : 1;
+    const int verticalSegments = organic
+        ? std::max(1, static_cast<int>(std::ceil((verticalMax - verticalMin) / 1.5))) : 1;
 
-    for (int segment = 0; segment < segments; ++segment) {
-        const double t0 = static_cast<double>(segment) / segments;
-        const double t1 = static_cast<double>(segment + 1) / segments;
-        const double h0 = horizontalMin + (horizontalMax - horizontalMin) * t0;
-        const double h1 = horizontalMin + (horizontalMax - horizontalMin) * t1;
-        double thickness = kWallThickness;
-        if (organic) {
-            const double center = (h0 + h1) * 0.5;
-            const double verticalCenter = (verticalMin + verticalMax) * 0.5;
-            const double n = noise.fbm3(center * 0.35, verticalCenter * 0.2,
-                                        (alongX ? outerCoordinate : -outerCoordinate) * 0.3, 3);
-            thickness = std::max(0.25, std::min(1.0, kWallThickness + (n - 0.5) * 0.8));
-        }
-        const double innerCoordinate = outerCoordinate + inwardSign * thickness;
-        if (alongX) {
-            box(asset, "rock",
-                {h0, verticalMin, std::min(outerCoordinate, innerCoordinate)},
-                {h1, verticalMax, std::max(outerCoordinate, innerCoordinate)});
-        } else {
-            box(asset, "rock",
-                {std::min(outerCoordinate, innerCoordinate), verticalMin, h0},
-                {std::max(outerCoordinate, innerCoordinate), verticalMax, h1});
+    for (int horizontal = 0; horizontal < horizontalSegments; ++horizontal) {
+        const double h0 = horizontalMin + (horizontalMax - horizontalMin) * horizontal / horizontalSegments;
+        const double h1 = horizontalMin + (horizontalMax - horizontalMin) * (horizontal + 1) / horizontalSegments;
+        for (int vertical = 0; vertical < verticalSegments; ++vertical) {
+            const double v0 = verticalMin + (verticalMax - verticalMin) * vertical / verticalSegments;
+            const double v1 = verticalMin + (verticalMax - verticalMin) * (vertical + 1) / verticalSegments;
+            double thickness = kWallThickness;
+            if (organic) {
+                const double center = (h0 + h1) * 0.5;
+                const double verticalCenter = (v0 + v1) * 0.5;
+                const double n = noise.fbm3(center * 0.35, verticalCenter * 0.2,
+                                            (alongX ? outerCoordinate : -outerCoordinate) * 0.3, 3);
+                thickness = std::max(0.2, std::min(2.0, kWallThickness + (n - 0.5) * 2.4));
+            }
+            const double innerCoordinate = outerCoordinate + inwardSign * thickness;
+            if (alongX) {
+                box(asset, "rock",
+                    {h0, v0, std::min(outerCoordinate, innerCoordinate)},
+                    {h1, v1, std::max(outerCoordinate, innerCoordinate)});
+            } else {
+                box(asset, "rock",
+                    {std::min(outerCoordinate, innerCoordinate), v0, h0},
+                    {std::max(outerCoordinate, innerCoordinate), v1, h1});
+            }
         }
     }
 }
@@ -239,22 +244,105 @@ Asset buildRoom(const std::string& name,
     return asset;
 }
 
-Asset buildCave(const GeneratorOptions& options, const CoherentNoise& noise) {
-    Asset asset = makeAsset("cave_6x6", "cave", {6, 6}, options);
-    addPort(asset, "north", asset.footprintCells[0] / 2);
-    addPort(asset, "south", asset.footprintCells[0] / 2);
-    addShell(asset, noise, true);
+double smoothStep(double edge0, double edge1, double value) {
+    const double t = std::max(0.0, std::min(1.0, (value - edge0) / (edge1 - edge0)));
+    return t * t * (3.0 - 2.0 * t);
+}
 
+Vec3 cavePoint(const Asset& asset, const CoherentNoise& noise, const Vec3& point) {
+    const double halfWidth = asset.footprintCells[0] * asset.cellSize * 0.5;
+    const double halfDepth = asset.footprintCells[1] * asset.cellSize * 0.5;
+    const double edgeX = smoothStep(0.0, 0.75, halfWidth - std::abs(point.x));
+    const double edgeZ = smoothStep(0.0, 0.75, halfDepth - std::abs(point.z));
+    const double edgeFactor = std::min(edgeX, edgeZ);
+    double portFactor = 1.0;
+
+    for (const Port& port : asset.ports) {
+        const Vec3 portPosition{port.position[0], port.position[1], port.position[2]};
+        const Vec3 normal{port.outerNormal[0], port.outerNormal[1], port.outerNormal[2]};
+        const double inside = -dot(point - portPosition, normal);
+        const bool alongX = port.id == "north" || port.id == "south";
+        const double horizontal = alongX ? point.x - portPosition.x : point.z - portPosition.z;
+        const double vertical = point.y - portPosition.y;
+        const double dx = std::max(0.0, std::abs(horizontal) - port.width * 0.5);
+        const double dy = std::max(0.0, std::max(-vertical, vertical - port.height));
+        const double dz = std::max(0.0, inside - 0.5);
+        const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        portFactor = std::min(portFactor, smoothStep(0.0, 1.5, distance));
+    }
+
+    const double broadX = noise.fbm3(point.x * 0.12 + 13.1, point.y * 0.12 + 7.7, point.z * 0.12 + 3.3, 3) - 0.5;
+    const double broadY = noise.fbm3(point.x * 0.12 - 5.2, point.y * 0.12 + 19.1, point.z * 0.12 - 8.4, 3) - 0.5;
+    const double broadZ = noise.fbm3(point.x * 0.12 + 21.7, point.y * 0.12 - 11.3, point.z * 0.12 + 17.9, 3) - 0.5;
+    const double fineX = noise.fbm3(point.x * 0.45 - 4.2, point.y * 0.45 + 2.8, point.z * 0.45 + 9.1, 3) - 0.5;
+    const double fineY = noise.fbm3(point.x * 0.45 + 7.6, point.y * 0.45 - 3.4, point.z * 0.45 + 1.2, 3) - 0.5;
+    const double fineZ = noise.fbm3(point.x * 0.45 - 8.8, point.y * 0.45 + 5.5, point.z * 0.45 - 6.3, 3) - 0.5;
+    const double factor = edgeFactor * portFactor;
+    return point + Vec3{(broadX * 2.8 + fineX * 0.8) * factor,
+                        (broadY * 1.4 + fineY * 0.5) * factor,
+                        (broadZ * 2.8 + fineZ * 0.8) * factor};
+}
+
+void deformCavePart(Asset& asset, MeshPart& meshPart, const CoherentNoise& noise) {
+    const TriplanarMapper mapper(meshPart.uvScale);
+    std::vector<Vertex> vertices;
+    std::vector<std::uint32_t> indices;
+    for (std::size_t index = 0; index < meshPart.indices.size(); index += 3) {
+        const Vec3 a = cavePoint(asset, noise, meshPart.vertices[meshPart.indices[index]].position);
+        const Vec3 b = cavePoint(asset, noise, meshPart.vertices[meshPart.indices[index + 1]].position);
+        const Vec3 c = cavePoint(asset, noise, meshPart.vertices[meshPart.indices[index + 2]].position);
+        const Vec3 normal = normalized(cross(b - a, c - a));
+        const std::uint32_t base = static_cast<std::uint32_t>(vertices.size());
+        for (const Vec3& position : {a, b, c}) {
+            vertices.push_back({position, normal, mapper.project(position, normal)});
+        }
+        indices.push_back(base);
+        indices.push_back(base + 1);
+        indices.push_back(base + 2);
+    }
+    meshPart.vertices = std::move(vertices);
+    meshPart.indices = std::move(indices);
+}
+
+void deformCave(Asset& asset, const CoherentNoise& noise) {
+    for (MeshPart& meshPart : asset.parts) deformCavePart(asset, meshPart, noise);
+}
+
+void addCaveFloor(Asset& asset, const CoherentNoise& noise) {
     const double width = asset.footprintCells[0] * asset.cellSize;
     const double depth = asset.footprintCells[1] * asset.cellSize;
-    const int resolution = 18;
+    const int resolution = 24;
     std::vector<std::vector<Vec3>> grid(resolution + 1, std::vector<Vec3>(resolution + 1));
     for (int zIndex = 0; zIndex <= resolution; ++zIndex) {
         for (int xIndex = 0; xIndex <= resolution; ++xIndex) {
             const double x = -width * 0.5 + width * xIndex / resolution;
             const double z = -depth * 0.5 + depth * zIndex / resolution;
             const bool edge = xIndex == 0 || zIndex == 0 || xIndex == resolution || zIndex == resolution;
-            const double variation = edge ? 0.0 : (noise.fbm3(x * 0.18, 7.3, z * 0.18, 4) - 0.5) * 1.4;
+            const double variation = edge ? 0.0 : (noise.fbm3(x * 0.18, 11.7, z * 0.18, 4) - 0.5) * 0.8;
+            grid[zIndex][xIndex] = {x, variation, z};
+        }
+    }
+    for (int zIndex = 0; zIndex < resolution; ++zIndex) {
+        for (int xIndex = 0; xIndex < resolution; ++xIndex) {
+            part(asset, "floor").addQuad(grid[zIndex][xIndex],
+                                         grid[zIndex + 1][xIndex],
+                                         grid[zIndex + 1][xIndex + 1],
+                                         grid[zIndex][xIndex + 1]);
+        }
+    }
+}
+
+void addCaveCeiling(Asset& asset, const CoherentNoise& noise) {
+    const double width = asset.footprintCells[0] * asset.cellSize;
+    const double depth = asset.footprintCells[1] * asset.cellSize;
+    const int resolution = 24;
+    std::vector<std::vector<Vec3>> grid(resolution + 1, std::vector<Vec3>(resolution + 1));
+    for (int zIndex = 0; zIndex <= resolution; ++zIndex) {
+        for (int xIndex = 0; xIndex <= resolution; ++xIndex) {
+            const double x = -width * 0.5 + width * xIndex / resolution;
+            const double z = -depth * 0.5 + depth * zIndex / resolution;
+            const bool edge = xIndex == 0 || zIndex == 0 || xIndex == resolution || zIndex == resolution;
+            const double variation = edge ? 0.0 : (noise.fbm3(x * 0.18, 7.3, z * 0.18, 4) - 0.5) * 2.0;
             grid[zIndex][xIndex] = {x, asset.wallHeight + variation, z};
         }
     }
@@ -266,6 +354,18 @@ Asset buildCave(const GeneratorOptions& options, const CoherentNoise& noise) {
                                         grid[zIndex + 1][xIndex]);
         }
     }
+}
+
+Asset buildCave(const GeneratorOptions& options, const CoherentNoise& noise) {
+    Asset asset = makeAsset("cave_6x6", "cave", {6, 6}, options);
+    addPort(asset, "north", asset.footprintCells[0] / 2);
+    addPort(asset, "south", asset.footprintCells[0] / 2);
+    addCaveFloor(asset, noise);
+    for (const DirectionInfo& info : kDirections) {
+        addWall(asset, info.name, 0.0, asset.wallHeight, noise, true);
+    }
+    addCaveCeiling(asset, noise);
+    deformCave(asset, noise);
     return asset;
 }
 
