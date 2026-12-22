@@ -27,8 +27,8 @@ Simulation de référence (graine 1996, 10 salles, 3 grottes) :
 | Couloir droit | Salle 4 × 4 |
 |---|---|
 | ![Couloir droit](docs/previews/asset_generation/corridor_straight.png) | ![Salle 4 × 4](docs/previews/asset_generation/room_4x4.png) |
-| Grotte 6 × 6 | Boyau de mine |
-| ![Grotte 6 × 6](docs/previews/asset_generation/cave_6x6.png) | ![Boyau de mine](docs/previews/asset_generation/mine_shaft.png) |
+| Grotte 6 × 6 (vue extérieure) | Boyau de mine |
+| ![Grotte 6 × 6 en vue extérieure](docs/previews/asset_generation/cave_6x6.png) | ![Boyau de mine](docs/previews/asset_generation/mine_shaft.png) |
 
 Les neuf GLB et les textures sont versionnés dans [`asset_generation/generated/`](asset_generation/generated/).
 Voir les [aperçus et téléchargements du kit](asset_generation/README.md).

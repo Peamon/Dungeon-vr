@@ -44,8 +44,9 @@ Le dossier de sortie contient :
 | `mine_shaft` | 1 × 1 | nord, sud |
 | `stairs_up` | 1 × 1 | nord bas, sud haut |
 
-Le sol, les parois et le plafond de la grotte sont subdivisionnés puis déformés par
-bruit cohérent 3D. Les zones autour des ports restent neutres pour préserver les raccords.
+La grotte est une cavité radiale irrégulière avec deux galeries vers les ports.
+Son maillage est déformé par bruit cohérent 3D ; les zones autour des ports restent
+neutres pour préserver les raccords.
 Le boyau de mine reprend un couloir rocheux avec des charpentes en bois.
 
 ## Aperçus du kit généré
@@ -61,7 +62,8 @@ textures de 128 × 128 pixels. Les aperçus ci-dessous sont des rendus PNG textu
 | Couloir en croix | ![Couloir en croix](../docs/previews/asset_generation/corridor_cross.png) | [Télécharger](generated/corridor_cross.glb) |
 | Salle 4 × 4 | ![Salle 4 × 4](../docs/previews/asset_generation/room_4x4.png) | [Télécharger](generated/room_4x4.glb) |
 | Salle 6 × 6 avec piliers | ![Salle 6 × 6 avec piliers](../docs/previews/asset_generation/room_6x6_pillared.png) | [Télécharger](generated/room_6x6_pillared.glb) |
-| Grotte 6 × 6 | ![Grotte 6 × 6](../docs/previews/asset_generation/cave_6x6.png) | [Télécharger](generated/cave_6x6.glb) |
+| Grotte 6 × 6 (vue extérieure) | ![Grotte 6 × 6 en vue extérieure](../docs/previews/asset_generation/cave_6x6.png) | [Télécharger](generated/cave_6x6.glb) |
+| Grotte 6 × 6 (intérieur) | ![Grotte 6 × 6 en vue intérieure](../docs/previews/asset_generation/cave_6x6_interior.png) | [Télécharger](generated/cave_6x6.glb) |
 | Boyau de mine | ![Boyau de mine](../docs/previews/asset_generation/mine_shaft.png) | [Télécharger](generated/mine_shaft.glb) |
 | Escalier | ![Escalier](../docs/previews/asset_generation/stairs_up.png) | [Télécharger](generated/stairs_up.glb) |
 

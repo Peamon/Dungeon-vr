@@ -308,63 +308,124 @@ void deformCave(Asset& asset, const CoherentNoise& noise) {
     for (MeshPart& meshPart : asset.parts) deformCavePart(asset, meshPart, noise);
 }
 
-void addCaveFloor(Asset& asset, const CoherentNoise& noise) {
-    const double width = asset.footprintCells[0] * asset.cellSize;
-    const double depth = asset.footprintCells[1] * asset.cellSize;
-    const int resolution = 24;
-    std::vector<std::vector<Vec3>> grid(resolution + 1, std::vector<Vec3>(resolution + 1));
-    for (int zIndex = 0; zIndex <= resolution; ++zIndex) {
-        for (int xIndex = 0; xIndex <= resolution; ++xIndex) {
-            const double x = -width * 0.5 + width * xIndex / resolution;
-            const double z = -depth * 0.5 + depth * zIndex / resolution;
-            const bool edge = xIndex == 0 || zIndex == 0 || xIndex == resolution || zIndex == resolution;
-            const double variation = edge ? 0.0 : (noise.fbm3(x * 0.18, 11.7, z * 0.18, 4) - 0.5) * 0.8;
-            grid[zIndex][xIndex] = {x, variation, z};
+double angleDistance(double a, double b) {
+    const double pi = 3.14159265358979323846;
+    double difference = std::fmod(a - b, 2.0 * pi);
+    if (difference > pi) difference -= 2.0 * pi;
+    if (difference < -pi) difference += 2.0 * pi;
+    return std::abs(difference);
+}
+
+void addOrientedTriangle(Asset& asset,
+                         const std::string& material,
+                         const Vec3& a,
+                         const Vec3& b,
+                         const Vec3& c) {
+    const Vec3 normal = cross(b - a, c - a);
+    if (length(normal) < 1e-8) return;
+    const Vec3 center{0.0, 1.5, 0.0};
+    const Vec3 average{(a.x + b.x + c.x) / 3.0,
+                       (a.y + b.y + c.y) / 3.0,
+                       (a.z + b.z + c.z) / 3.0};
+    if (dot(normal, center - average) < 0.0) part(asset, material).addTriangle(a, c, b);
+    else part(asset, material).addTriangle(a, b, c);
+}
+
+void addOrientedQuad(Asset& asset,
+                     const std::string& material,
+                     const Vec3& a,
+                     const Vec3& b,
+                     const Vec3& c,
+                     const Vec3& d) {
+    addOrientedTriangle(asset, material, a, b, c);
+    addOrientedTriangle(asset, material, a, c, d);
+}
+
+void addCaveDome(Asset& asset, const CoherentNoise& noise) {
+    const double pi = 3.14159265358979323846;
+    const int longitudeSegments = 48;
+    const int latitudeSegments = 24;
+    const double radiusX = asset.footprintCells[0] * asset.cellSize * 0.375;
+    const double radiusZ = asset.footprintCells[1] * asset.cellSize * 0.375;
+    const double radiusY = asset.wallHeight;
+    std::vector<std::vector<Vec3>> grid(latitudeSegments + 1,
+                                        std::vector<Vec3>(longitudeSegments + 1));
+    for (int latitude = 0; latitude <= latitudeSegments; ++latitude) {
+        const double phi = -pi * 0.5 + pi * latitude / latitudeSegments;
+        for (int longitude = 0; longitude <= longitudeSegments; ++longitude) {
+            const double theta = 2.0 * pi * longitude / longitudeSegments;
+            const double directionX = std::cos(phi) * std::cos(theta);
+            const double directionY = std::sin(phi);
+            const double directionZ = std::cos(phi) * std::sin(theta);
+            const double n = noise.fbm3(directionX * 2.7 + 5.1,
+                                        directionY * 2.7 - 3.2,
+                                        directionZ * 2.7 + 8.4, 4);
+            const double radial = 1.0 + (n - 0.5) * 0.55;
+            const double x = radiusX * directionX * radial;
+            const double z = radiusZ * directionZ * radial;
+            const double y = std::max(0.0, radiusY * directionY * radial);
+            grid[latitude][longitude] = {x, y, z};
         }
     }
-    for (int zIndex = 0; zIndex < resolution; ++zIndex) {
-        for (int xIndex = 0; xIndex < resolution; ++xIndex) {
-            part(asset, "floor").addQuad(grid[zIndex][xIndex],
-                                         grid[zIndex + 1][xIndex],
-                                         grid[zIndex + 1][xIndex + 1],
-                                         grid[zIndex][xIndex + 1]);
+    for (int latitude = 0; latitude < latitudeSegments; ++latitude) {
+        for (int longitude = 0; longitude < longitudeSegments; ++longitude) {
+            const double phi = -pi * 0.5 + pi * (latitude + 0.5) / latitudeSegments;
+            const double theta = 2.0 * pi * (longitude + 0.5) / longitudeSegments;
+            const double centerY = radiusY * std::sin(phi);
+            const bool tunnelOpening = phi > 0.0 && centerY < asset.wallHeight &&
+                (angleDistance(theta, pi * 0.5) < 0.32 ||
+                 angleDistance(theta, -pi * 0.5) < 0.32);
+            if (tunnelOpening) continue;
+            const std::string material = centerY < 0.0 ? "floor" : "rock";
+            addOrientedQuad(asset, material,
+                            grid[latitude][longitude],
+                            grid[latitude][longitude + 1],
+                            grid[latitude + 1][longitude + 1],
+                            grid[latitude + 1][longitude]);
         }
     }
 }
 
-void addCaveCeiling(Asset& asset, const CoherentNoise& noise) {
-    const double width = asset.footprintCells[0] * asset.cellSize;
-    const double depth = asset.footprintCells[1] * asset.cellSize;
-    const int resolution = 24;
-    std::vector<std::vector<Vec3>> grid(resolution + 1, std::vector<Vec3>(resolution + 1));
-    for (int zIndex = 0; zIndex <= resolution; ++zIndex) {
-        for (int xIndex = 0; xIndex <= resolution; ++xIndex) {
-            const double x = -width * 0.5 + width * xIndex / resolution;
-            const double z = -depth * 0.5 + depth * zIndex / resolution;
-            const bool edge = xIndex == 0 || zIndex == 0 || xIndex == resolution || zIndex == resolution;
-            const double variation = edge ? 0.0 : (noise.fbm3(x * 0.18, 7.3, z * 0.18, 4) - 0.5) * 2.0;
-            grid[zIndex][xIndex] = {x, asset.wallHeight + variation, z};
-        }
+void addCaveTunnel(Asset& asset, int sign) {
+    const Port* port = findPort(asset, sign < 0 ? "north" : "south");
+    if (port == nullptr) return;
+    const double halfDepth = asset.footprintCells[1] * asset.cellSize * 0.5;
+    const double halfWidth = 2.0;
+    const double openingHalf = port->width * 0.5;
+    const double portX = port->position[0];
+    const double xLeft = portX - halfWidth;
+    const double xRight = portX + halfWidth;
+    const double zOuter = sign * halfDepth;
+    const double zInner = sign * (halfDepth - 7.0);
+    const int segments = 7;
+    for (int segment = 0; segment < segments; ++segment) {
+        const double z0 = zOuter + (zInner - zOuter) * segment / segments;
+        const double z1 = zOuter + (zInner - zOuter) * (segment + 1) / segments;
+        const double zMin = std::min(z0, z1);
+        const double zMax = std::max(z0, z1);
+        box(asset, "floor", {xLeft, -0.5, zMin}, {xRight, 0.0, zMax});
+        box(asset, "rock", {xLeft - 0.5, 0.0, zMin}, {xLeft, asset.wallHeight, zMax});
+        box(asset, "rock", {xRight, 0.0, zMin}, {xRight + 0.5, asset.wallHeight, zMax});
+        box(asset, "rock", {xLeft, asset.wallHeight, zMin}, {xRight, asset.wallHeight + 0.5, zMax});
     }
-    for (int zIndex = 0; zIndex < resolution; ++zIndex) {
-        for (int xIndex = 0; xIndex < resolution; ++xIndex) {
-            part(asset, "rock").addQuad(grid[zIndex][xIndex],
-                                        grid[zIndex][xIndex + 1],
-                                        grid[zIndex + 1][xIndex + 1],
-                                        grid[zIndex + 1][xIndex]);
-        }
-    }
+    const double zFrameInner = zOuter - sign * 0.5;
+    const double zMin = std::min(zOuter, zFrameInner);
+    const double zMax = std::max(zOuter, zFrameInner);
+    const double strip = halfWidth - openingHalf;
+    box(asset, "rock", {xLeft, 0.0, zMin}, {xLeft + strip, asset.wallHeight, zMax});
+    box(asset, "rock", {xRight - strip, 0.0, zMin}, {xRight, asset.wallHeight, zMax});
+    box(asset, "rock", {xLeft + strip, port->height, zMin},
+        {xRight - strip, asset.wallHeight, zMax});
 }
 
 Asset buildCave(const GeneratorOptions& options, const CoherentNoise& noise) {
     Asset asset = makeAsset("cave_6x6", "cave", {6, 6}, options);
+    asset.wallHeight = options.wallHeight + 1.0;
     addPort(asset, "north", asset.footprintCells[0] / 2);
     addPort(asset, "south", asset.footprintCells[0] / 2);
-    addCaveFloor(asset, noise);
-    for (const DirectionInfo& info : kDirections) {
-        addWall(asset, info.name, 0.0, asset.wallHeight, noise, true);
-    }
-    addCaveCeiling(asset, noise);
+    addCaveDome(asset, noise);
+    addCaveTunnel(asset, -1);
+    addCaveTunnel(asset, 1);
     deformCave(asset, noise);
     return asset;
 }

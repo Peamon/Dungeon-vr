@@ -114,6 +114,9 @@ void testAssets() {
            "cave north port must remain on the assembly boundary");
     expect(std::abs(findPort(cave, "south").position[2] - 12.0) < 1e-9,
            "cave south port must remain on the assembly boundary");
+    const dungeon_assets::Bounds caveBounds = cave.bounds();
+    expect(caveBounds.min.x > -12.0 && caveBounds.max.x < 12.0,
+           "cave must not have square side walls");
     const auto& mine = findAsset(assets, "mine_shaft");
     bool hasWood = false;
     for (const auto& part : mine.parts) hasWood = hasWood || part.material == "wood";
