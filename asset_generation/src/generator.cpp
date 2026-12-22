@@ -4,6 +4,8 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <map>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -249,209 +251,274 @@ double smoothStep(double edge0, double edge1, double value) {
     return t * t * (3.0 - 2.0 * t);
 }
 
-Vec3 cavePoint(const Asset& asset, const CoherentNoise& noise, const Vec3& point) {
-    const double halfWidth = asset.footprintCells[0] * asset.cellSize * 0.5;
-    const double halfDepth = asset.footprintCells[1] * asset.cellSize * 0.5;
-    const double edgeX = smoothStep(0.0, 0.75, halfWidth - std::abs(point.x));
-    const double edgeZ = smoothStep(0.0, 0.75, halfDepth - std::abs(point.z));
-    const double edgeFactor = std::min(edgeX, edgeZ);
-    double portFactor = 1.0;
-
-    for (const Port& port : asset.ports) {
-        const Vec3 portPosition{port.position[0], port.position[1], port.position[2]};
-        const Vec3 normal{port.outerNormal[0], port.outerNormal[1], port.outerNormal[2]};
-        const double inside = -dot(point - portPosition, normal);
-        const bool alongX = port.id == "north" || port.id == "south";
-        const double horizontal = alongX ? point.x - portPosition.x : point.z - portPosition.z;
-        const double vertical = point.y - portPosition.y;
-        const double dx = std::max(0.0, std::abs(horizontal) - port.width * 0.5);
-        const double dy = std::max(0.0, std::max(-vertical, vertical - port.height));
-        const double dz = std::max(0.0, inside - 0.5);
-        const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-        portFactor = std::min(portFactor, smoothStep(0.0, 1.5, distance));
-    }
-
-    const double broadX = noise.fbm3(point.x * 0.12 + 13.1, point.y * 0.12 + 7.7, point.z * 0.12 + 3.3, 3) - 0.5;
-    const double broadY = noise.fbm3(point.x * 0.12 - 5.2, point.y * 0.12 + 19.1, point.z * 0.12 - 8.4, 3) - 0.5;
-    const double broadZ = noise.fbm3(point.x * 0.12 + 21.7, point.y * 0.12 - 11.3, point.z * 0.12 + 17.9, 3) - 0.5;
-    const double fineX = noise.fbm3(point.x * 0.45 - 4.2, point.y * 0.45 + 2.8, point.z * 0.45 + 9.1, 3) - 0.5;
-    const double fineY = noise.fbm3(point.x * 0.45 + 7.6, point.y * 0.45 - 3.4, point.z * 0.45 + 1.2, 3) - 0.5;
-    const double fineZ = noise.fbm3(point.x * 0.45 - 8.8, point.y * 0.45 + 5.5, point.z * 0.45 - 6.3, 3) - 0.5;
-    const double factor = edgeFactor * portFactor;
-    return point + Vec3{(broadX * 2.8 + fineX * 0.8) * factor,
-                        (broadY * 1.4 + fineY * 0.5) * factor,
-                        (broadZ * 2.8 + fineZ * 0.8) * factor};
-}
-
-void deformCavePart(Asset& asset, MeshPart& meshPart, const CoherentNoise& noise) {
-    const TriplanarMapper mapper(meshPart.uvScale);
-    std::vector<Vertex> vertices;
-    std::vector<std::uint32_t> indices;
-    for (std::size_t index = 0; index < meshPart.indices.size(); index += 3) {
-        const Vec3 a = cavePoint(asset, noise, meshPart.vertices[meshPart.indices[index]].position);
-        const Vec3 b = cavePoint(asset, noise, meshPart.vertices[meshPart.indices[index + 1]].position);
-        const Vec3 c = cavePoint(asset, noise, meshPart.vertices[meshPart.indices[index + 2]].position);
-        const Vec3 normal = normalized(cross(b - a, c - a));
-        const std::uint32_t base = static_cast<std::uint32_t>(vertices.size());
-        for (const Vec3& position : {a, b, c}) {
-            vertices.push_back({position, normal, mapper.project(position, normal)});
-        }
-        indices.push_back(base);
-        indices.push_back(base + 1);
-        indices.push_back(base + 2);
-    }
-    meshPart.vertices = std::move(vertices);
-    meshPart.indices = std::move(indices);
-}
-
-void deformCave(Asset& asset, const CoherentNoise& noise) {
-    for (MeshPart& meshPart : asset.parts) deformCavePart(asset, meshPart, noise);
-}
-
-void addOrientedTriangle(Asset& asset,
-                         const std::string& material,
-                         const Vec3& a,
-                         const Vec3& b,
-                         const Vec3& c) {
-    const Vec3 normal = cross(b - a, c - a);
-    if (length(normal) < 1e-8) return;
-    const Vec3 center{0.0, 1.5, 0.0};
-    const Vec3 average{(a.x + b.x + c.x) / 3.0,
-                       (a.y + b.y + c.y) / 3.0,
-                       (a.z + b.z + c.z) / 3.0};
-    if (dot(normal, center - average) < 0.0) part(asset, material).addTriangle(a, c, b);
-    else part(asset, material).addTriangle(a, b, c);
-}
-
-void addOrientedQuad(Asset& asset,
-                     const std::string& material,
-                     const Vec3& a,
-                     const Vec3& b,
-                     const Vec3& c,
-                     const Vec3& d) {
-    addOrientedTriangle(asset, material, a, b, c);
-    addOrientedTriangle(asset, material, a, c, d);
-}
-
-void addCaveDome(Asset& asset, const CoherentNoise& noise) {
-    const double pi = 3.14159265358979323846;
-    const int longitudeSegments = 48;
-    const int latitudeSegments = 24;
-    const double radiusX = asset.footprintCells[0] * asset.cellSize * 0.375;
-    const double radiusZ = asset.footprintCells[1] * asset.cellSize * 0.375;
-    const double radiusY = asset.wallHeight;
-    std::vector<std::vector<Vec3>> grid(latitudeSegments + 1,
-                                        std::vector<Vec3>(longitudeSegments + 1));
-    for (int latitude = 0; latitude <= latitudeSegments; ++latitude) {
-        const double phi = -pi * 0.5 + pi * latitude / latitudeSegments;
-        for (int longitude = 0; longitude <= longitudeSegments; ++longitude) {
-            const double theta = 2.0 * pi * longitude / longitudeSegments;
-            const double directionX = std::cos(phi) * std::cos(theta);
-            const double directionY = std::sin(phi);
-            const double directionZ = std::cos(phi) * std::sin(theta);
-            const double n = noise.fbm3(directionX * 2.7 + 5.1,
-                                        directionY * 2.7 - 3.2,
-                                        directionZ * 2.7 + 8.4, 4);
-            const double radial = 1.0 + (n - 0.5) * 0.55;
-            const double x = radiusX * directionX * radial;
-            const double z = radiusZ * directionZ * radial;
-            const double y = std::max(0.0, radiusY * directionY * radial);
-            grid[latitude][longitude] = {x, y, z};
+class CaveMarcher {
+public:
+    CaveMarcher(const GeneratorOptions& options, const CoherentNoise& noise)
+        : options_(options), noise_(noise), halfWidth_(options.cellSize * 3.0),
+          halfDepth_(options.cellSize * 3.0), wallHeight_(options.wallHeight + 1.0) {
+        nx_ = 32;
+        ny_ = 10;
+        nz_ = 32;
+        const std::size_t count = static_cast<std::size_t>(nx_ + 1) * (ny_ + 1) * (nz_ + 1);
+        positions_.resize(count);
+        values_.resize(count);
+        for (int k = 0; k <= nz_; ++k) {
+            for (int j = 0; j <= ny_; ++j) {
+                for (int i = 0; i <= nx_; ++i) {
+                    const Vec3 point{-halfWidth_ + 2.0 * halfWidth_ * i / nx_,
+                                     -1.0 + (wallHeight_ + 2.0) * j / ny_,
+                                     -halfDepth_ + 2.0 * halfDepth_ * k / nz_};
+                    const std::size_t index = gridIndex(i, j, k);
+                    positions_[index] = point;
+                    values_[index] = sdf(point);
+                    if (std::abs(values_[index]) < 1e-6) values_[index] = 1e-6;
+                }
+            }
         }
     }
-    const Port* northPort = findPort(asset, "north");
-    const Port* southPort = findPort(asset, "south");
-    const double portX = northPort != nullptr ? northPort->position[0] : 0.0;
-    const double openingHalf = northPort != nullptr ? northPort->width * 0.5 : 1.6;
-    const double openingHeight = northPort != nullptr ? northPort->height : 3.2;
-    for (int latitude = 0; latitude < latitudeSegments; ++latitude) {
-        for (int longitude = 0; longitude < longitudeSegments; ++longitude) {
-            const Vec3& a = grid[latitude][longitude];
-            const Vec3& b = grid[latitude][longitude + 1];
-            const Vec3& c = grid[latitude + 1][longitude + 1];
-            const Vec3& d = grid[latitude + 1][longitude];
-            const Vec3 center{(a.x + b.x + c.x + d.x) * 0.25,
-                              (a.y + b.y + c.y + d.y) * 0.25,
-                              (a.z + b.z + c.z + d.z) * 0.25};
-            const bool nearOpeningX = std::abs(center.x - portX) < openingHalf + 0.35;
-            const bool nearOpeningY = center.y > 0.2 && center.y < openingHeight + 0.35;
-            const bool northOpening = nearOpeningX && nearOpeningY && center.z < -radiusZ * 0.75;
-            const bool southOpening = nearOpeningX && nearOpeningY && center.z > radiusZ * 0.75;
-            if ((northPort != nullptr && northOpening) || (southPort != nullptr && southOpening)) continue;
-            const std::string material = latitude < latitudeSegments / 2 ? "floor" : "rock";
-            addOrientedQuad(asset, material, a, b, c, d);
+
+    Asset build() {
+        std::vector<std::uint32_t> indices;
+        const std::array<std::array<int, 4>, 6> tetrahedra{{
+            {{0, 1, 3, 7}}, {{0, 1, 5, 7}}, {{0, 2, 3, 7}},
+            {{0, 2, 6, 7}}, {{0, 4, 5, 7}}, {{0, 4, 6, 7}},
+        }};
+        for (int k = 0; k < nz_; ++k) {
+            for (int j = 0; j < ny_; ++j) {
+                for (int i = 0; i < nx_; ++i) {
+                    const std::array<int, 8> cube{{
+                        gridIndex(i, j, k), gridIndex(i + 1, j, k),
+                        gridIndex(i, j + 1, k), gridIndex(i + 1, j + 1, k),
+                        gridIndex(i, j, k + 1), gridIndex(i + 1, j, k + 1),
+                        gridIndex(i, j + 1, k + 1), gridIndex(i + 1, j + 1, k + 1),
+                    }};
+                    for (const auto& tetrahedron : tetrahedra) {
+                        const std::array<int, 4> ids{cube[tetrahedron[0]], cube[tetrahedron[1]],
+                                                     cube[tetrahedron[2]], cube[tetrahedron[3]]};
+                        processTetrahedron(ids, indices);
+                    }
+                }
+            }
+        }
+
+        for (std::size_t index = 0; index < indices.size(); index += 3) {
+            const Vec3& a = edgePositions_[indices[index]];
+            const Vec3& b = edgePositions_[indices[index + 1]];
+            const Vec3& c = edgePositions_[indices[index + 2]];
+            const Vec3 normal = cross(b - a, c - a);
+            const Vec3 center{(a.x + b.x + c.x) / 3.0,
+                              (a.y + b.y + c.y) / 3.0,
+                              (a.z + b.z + c.z) / 3.0};
+            if (dot(normal, gradient(center)) > 0.0) std::swap(indices[index + 1], indices[index + 2]);
+        }
+
+        MeshPart cavePart("cave", "rock", kUvScale);
+        cavePart.vertices.resize(edgePositions_.size());
+        const TriplanarMapper mapper(kUvScale);
+        for (std::size_t index = 0; index < edgePositions_.size(); ++index) {
+            const Vec3& point = edgePositions_[index];
+            const Vec3 normal = normalized(gradient(point) * -1.0);
+            cavePart.vertices[index] = {point, normal, mapper.project(point, normal)};
+        }
+        cavePart.indices = std::move(indices);
+
+        Asset asset = makeAsset("cave_6x6", "cave", {6, 6}, options_);
+        asset.wallHeight = wallHeight_;
+        addPort(asset, "north", asset.footprintCells[0] / 2);
+        addPort(asset, "south", asset.footprintCells[0] / 2);
+        asset.parts.push_back(std::move(cavePart));
+        validate(asset);
+        return asset;
+    }
+
+private:
+    int gridIndex(int i, int j, int k) const {
+        return (k * (ny_ + 1) + j) * (nx_ + 1) + i;
+    }
+
+    double boxSdf(const Vec3& point, const Vec3& center, const Vec3& half) const {
+        const Vec3 q{point.x - center.x, point.y - center.y, point.z - center.z};
+        const Vec3 d{std::abs(q.x) - half.x, std::abs(q.y) - half.y, std::abs(q.z) - half.z};
+        const Vec3 outside{std::max(d.x, 0.0), std::max(d.y, 0.0), std::max(d.z, 0.0)};
+        return length(outside) + std::min(std::max(d.x, std::max(d.y, d.z)), 0.0);
+    }
+
+    double sdf(const Vec3& point) const {
+        const double radiusX = halfWidth_ * 0.75;
+        const double radiusY = wallHeight_;
+        const double radiusZ = halfDepth_ * 0.75;
+        const Vec3 scaled{point.x / radiusX, point.y / radiusY, point.z / radiusZ};
+        double cave = (length(scaled) - 1.0) * 4.0;
+        const double portFactor = 1.0 - smoothStep(10.5, 11.5, std::abs(point.z));
+        const double floorFactor = smoothStep(0.0, 0.75, point.y);
+        const double noiseFactor = portFactor * floorFactor;
+        cave += (noise_.fbm3(point.x * 0.22 + 3.1, point.y * 0.22 - 7.2,
+                             point.z * 0.22 + 5.4, 4) - 0.5) * 1.1 * noiseFactor;
+        cave = std::max(cave, -point.y);
+
+        const double portX = options_.cellSize * 0.5;
+        const double outerTunnel = boxSdf(point, {portX, 1.6, 0.0}, {1.6, 1.6, halfDepth_ + 2.0});
+        const double innerTunnel = boxSdf(point, {portX, 2.5, 0.0}, {2.5, 2.5, 8.0});
+        double result = std::min(cave, std::min(outerTunnel, innerTunnel));
+        result += (noise_.fbm3(point.x * 0.45 - 2.3, point.y * 0.45 + 4.1,
+                               point.z * 0.45 - 6.2, 3) - 0.5) * 0.35 * noiseFactor;
+        return result;
+    }
+
+    Vec3 gradient(const Vec3& point) const {
+        const double epsilon = 0.05;
+        return {(sdf(point + Vec3{epsilon, 0.0, 0.0}) - sdf(point - Vec3{epsilon, 0.0, 0.0})) / (2.0 * epsilon),
+                (sdf(point + Vec3{0.0, epsilon, 0.0}) - sdf(point - Vec3{0.0, epsilon, 0.0})) / (2.0 * epsilon),
+                (sdf(point + Vec3{0.0, 0.0, epsilon}) - sdf(point - Vec3{0.0, 0.0, epsilon})) / (2.0 * epsilon)};
+    }
+
+    std::uint32_t edgeVertex(int a, int b) {
+        if (a > b) std::swap(a, b);
+        const auto key = std::make_pair(a, b);
+        const auto found = edgeCache_.find(key);
+        if (found != edgeCache_.end()) return found->second;
+        const double t = values_[a] / (values_[a] - values_[b]);
+        const Vec3 point = positions_[a] + (positions_[b] - positions_[a]) * t;
+        const std::uint32_t index = static_cast<std::uint32_t>(edgePositions_.size());
+        edgePositions_.push_back(point);
+        edgeCache_[key] = index;
+        return index;
+    }
+
+    void processTetrahedron(const std::array<int, 4>& tetrahedron,
+                            std::vector<std::uint32_t>& indices) {
+        int mask = 0;
+        int count = 0;
+        for (int index = 0; index < 4; ++index) {
+            if (values_[tetrahedron[index]] < 0.0) {
+                mask |= 1 << index;
+                ++count;
+            }
+        }
+        if (count == 0 || count == 4) return;
+
+        auto edge = [&](int a, int b) { return edgeVertex(tetrahedron[a], tetrahedron[b]); };
+        auto addTriangle = [&](std::uint32_t a, std::uint32_t b, std::uint32_t c) {
+            if (a == b || b == c || a == c) return;
+            const Vec3& pa = edgePositions_[a];
+            const Vec3& pb = edgePositions_[b];
+            const Vec3& pc = edgePositions_[c];
+            if (length(cross(pb - pa, pc - pa)) < 1e-9) return;
+            indices.push_back(a);
+            indices.push_back(b);
+            indices.push_back(c);
+        };
+
+        if (count == 1 || count == 3) {
+            int different = 0;
+            if (count == 1) {
+                for (int index = 0; index < 4; ++index) if (mask & (1 << index)) different = index;
+            } else {
+                for (int index = 0; index < 4; ++index) if (!(mask & (1 << index))) different = index;
+            }
+            int others[3];
+            int otherCount = 0;
+            for (int index = 0; index < 4; ++index) {
+                if (index != different) others[otherCount++] = index;
+            }
+            const std::uint32_t a = edge(different, others[0]);
+            const std::uint32_t b = edge(different, others[1]);
+            const std::uint32_t c = edge(different, others[2]);
+            addTriangle(a, b, c);
+            return;
+        }
+
+        int inside[2];
+        int outside[2];
+        int insideCount = 0;
+        int outsideCount = 0;
+        for (int index = 0; index < 4; ++index) {
+            if (mask & (1 << index)) inside[insideCount++] = index;
+            else outside[outsideCount++] = index;
+        }
+        const std::uint32_t ac = edge(inside[0], outside[0]);
+        const std::uint32_t ad = edge(inside[0], outside[1]);
+        const std::uint32_t bd = edge(inside[1], outside[1]);
+        const std::uint32_t bc = edge(inside[1], outside[0]);
+        addTriangle(ac, ad, bd);
+        addTriangle(ac, bd, bc);
+    }
+
+    void validate(const Asset& asset) const {
+        const MeshPart& part = asset.parts.front();
+        std::map<std::pair<std::uint32_t, std::uint32_t>, int> edges;
+        for (std::size_t index = 0; index < part.indices.size(); index += 3) {
+            const std::uint32_t vertices[3]{part.indices[index], part.indices[index + 1], part.indices[index + 2]};
+            for (int edge = 0; edge < 3; ++edge) {
+                const std::uint32_t a = vertices[edge];
+                const std::uint32_t b = vertices[(edge + 1) % 3];
+                edges[std::minmax(a, b)]++;
+            }
+        }
+
+        const Port* port = findPort(asset, "north");
+        const double portX = port != nullptr ? port->position[0] : 0.0;
+        const double openingHalf = port != nullptr ? port->width * 0.5 : 1.6;
+        const double openingHeight = port != nullptr ? port->height : 3.2;
+        const double stepX = 2.0 * halfWidth_ / nx_;
+        const double stepY = (wallHeight_ + 2.0) / ny_;
+        const double stepZ = 2.0 * halfDepth_ / nz_;
+        auto nearPort = [&](const Vec3& point) {
+            return std::abs(std::abs(point.z) - halfDepth_) <= stepZ * 1.5 &&
+                   std::abs(point.x - portX) <= openingHalf + stepX * 1.5 &&
+                   point.y >= -stepY * 1.5 && point.y <= openingHeight + stepY * 1.5;
+        };
+
+        bool northOpen = false;
+        bool southOpen = false;
+        for (const auto& entry : edges) {
+            if (entry.second > 2) throw std::runtime_error("non-manifold cave edge");
+            if (entry.second != 1) continue;
+            const Vec3& a = part.vertices[entry.first.first].position;
+            const Vec3& b = part.vertices[entry.first.second].position;
+            const bool north = std::abs(a.z + halfDepth_) < 1e-3 && std::abs(b.z + halfDepth_) < 1e-3;
+            const bool south = std::abs(a.z - halfDepth_) < 1e-3 && std::abs(b.z - halfDepth_) < 1e-3;
+            if (!north && !south && !(nearPort(a) && nearPort(b))) {
+                throw std::runtime_error("unexpected cave boundary hole at (" +
+                    std::to_string(a.x) + "," + std::to_string(a.y) + "," + std::to_string(a.z) + ") to (" +
+                    std::to_string(b.x) + "," + std::to_string(b.y) + "," + std::to_string(b.z) + ")");
+            }
+            northOpen = northOpen || north;
+            southOpen = southOpen || south;
+        }
+        if (!northOpen || !southOpen) throw std::runtime_error("cave ports are not open");
+
+        for (std::size_t index = 0; index < part.indices.size(); index += 3) {
+            const Vec3& a = part.vertices[part.indices[index]].position;
+            const Vec3& b = part.vertices[part.indices[index + 1]].position;
+            const Vec3& c = part.vertices[part.indices[index + 2]].position;
+            const Vec3 normal = cross(b - a, c - a);
+            const Vec3 center{(a.x + b.x + c.x) / 3.0,
+                              (a.y + b.y + c.y) / 3.0,
+                              (a.z + b.z + c.z) / 3.0};
+            if (dot(normal, gradient(center)) > 1e-6) {
+                throw std::runtime_error("inconsistent cave triangle winding");
+            }
         }
     }
-}
 
-void addCaveTunnel(Asset& asset, int sign) {
-    const Port* port = findPort(asset, sign < 0 ? "north" : "south");
-    if (port == nullptr) return;
-    const double halfDepth = asset.footprintCells[1] * asset.cellSize * 0.5;
-    const double halfWidth = 2.0;
-    const double openingHalf = port->width * 0.5;
-    const double portX = port->position[0];
-    const double xLeft = portX - halfWidth;
-    const double xRight = portX + halfWidth;
-    const double zOuter = sign * halfDepth;
-    const double zInner = sign * (halfDepth - 7.0);
-    const int segments = 7;
-    for (int segment = 0; segment < segments; ++segment) {
-        const double z0 = zOuter + (zInner - zOuter) * segment / segments;
-        const double z1 = zOuter + (zInner - zOuter) * (segment + 1) / segments;
-        const double zMin = std::min(z0, z1);
-        const double zMax = std::max(z0, z1);
-        box(asset, "floor", {xLeft, -0.5, zMin}, {xRight, 0.0, zMax});
-        box(asset, "rock", {xLeft - 0.5, 0.0, zMin}, {xLeft, asset.wallHeight, zMax});
-        box(asset, "rock", {xRight, 0.0, zMin}, {xRight + 0.5, asset.wallHeight, zMax});
-        box(asset, "rock", {xLeft, asset.wallHeight, zMin}, {xRight, asset.wallHeight + 0.5, zMax});
-    }
-    const double zFrameInner = zOuter - sign * 0.5;
-    const double zMin = std::min(zOuter, zFrameInner);
-    const double zMax = std::max(zOuter, zFrameInner);
-    const double strip = halfWidth - openingHalf;
-    box(asset, "rock", {xLeft, 0.0, zMin}, {xLeft + strip, asset.wallHeight, zMax});
-    box(asset, "rock", {xRight - strip, 0.0, zMin}, {xRight, asset.wallHeight, zMax});
-    box(asset, "rock", {xLeft + strip, port->height, zMin},
-        {xRight - strip, asset.wallHeight, zMax});
-}
-
-void addCaveJunctionCollar(Asset& asset, int sign) {
-    const Port* port = findPort(asset, sign < 0 ? "north" : "south");
-    if (port == nullptr) return;
-    const double halfDepth = asset.footprintCells[1] * asset.cellSize * 0.5;
-    const double portX = port->position[0];
-    const double innerHalfWidth = 2.0;
-    const double outerHalfWidth = 3.0;
-    const double innerHeight = asset.wallHeight;
-    const double outerHeight = asset.wallHeight + 1.0;
-    const double zCenter = sign * (halfDepth - 3.5);
-    const double zMin = zCenter - 2.5;
-    const double zMax = zCenter + 2.5;
-    const double xLeft = portX - innerHalfWidth;
-    const double xRight = portX + innerHalfWidth;
-    box(asset, "floor", {portX - outerHalfWidth, -0.5, zMin},
-        {portX + outerHalfWidth, 0.0, zMax});
-    box(asset, "rock", {portX - outerHalfWidth, 0.0, zMin},
-        {xLeft, outerHeight, zMax});
-    box(asset, "rock", {xRight, 0.0, zMin},
-        {portX + outerHalfWidth, outerHeight, zMax});
-    box(asset, "rock", {xLeft, innerHeight, zMin},
-        {xRight, outerHeight, zMax});
-}
+    GeneratorOptions options_;
+    const CoherentNoise& noise_;
+    double halfWidth_;
+    double halfDepth_;
+    double wallHeight_;
+    int nx_ = 0;
+    int ny_ = 0;
+    int nz_ = 0;
+    std::vector<Vec3> positions_;
+    std::vector<double> values_;
+    std::vector<Vec3> edgePositions_;
+    std::map<std::pair<int, int>, std::uint32_t> edgeCache_;
+};
 
 Asset buildCave(const GeneratorOptions& options, const CoherentNoise& noise) {
-    Asset asset = makeAsset("cave_6x6", "cave", {6, 6}, options);
-    asset.wallHeight = options.wallHeight + 1.0;
-    addPort(asset, "north", asset.footprintCells[0] / 2);
-    addPort(asset, "south", asset.footprintCells[0] / 2);
-    addCaveDome(asset, noise);
-    addCaveTunnel(asset, -1);
-    addCaveTunnel(asset, 1);
-    deformCave(asset, noise);
-    addCaveJunctionCollar(asset, -1);
-    addCaveJunctionCollar(asset, 1);
-    return asset;
+    CaveMarcher marcher(options, noise);
+    return marcher.build();
 }
 
 Asset buildMineShaft(const GeneratorOptions& options, const CoherentNoise& noise) {

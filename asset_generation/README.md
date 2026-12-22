@@ -45,9 +45,10 @@ Le dossier de sortie contient :
 | `stairs_up` | 1 × 1 | nord bas, sud haut |
 
 La grotte est une cavité radiale irrégulière avec deux galeries vers les ports.
-Son maillage est déformé par bruit cohérent 3D ; les zones autour des ports restent
-neutres pour préserver les raccords. Des colliers de roche scellent les jonctions
-entre les galeries et la cavité.
+Elle est générée par **champ de distance signé et marching tetrahedra**, avec des
+vertices partagés et du bruit cohérent 3D. Le générateur vérifie automatiquement
+qu’il n’y a ni arêtes non manifold, ni triangles dégénérés, ni orientation incohérente ;
+seules les ouvertures des ports sont frontières.
 Le boyau de mine reprend un couloir rocheux avec des charpentes en bois.
 
 ## Aperçus du kit généré

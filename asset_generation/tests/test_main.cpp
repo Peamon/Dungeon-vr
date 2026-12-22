@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -99,17 +100,31 @@ void testAssets() {
            "stairs high port must be at one level step");
 
     const auto& cave = findAsset(assets, "cave_6x6");
-    expect(cave.ports.size() == 2 && cave.triangleCount() > 100, "cave geometry is incomplete");
-    double floorMin = 0.0;
-    double floorMax = 0.0;
+    expect(cave.ports.size() == 2 && cave.triangleCount() > 1000, "cave geometry is incomplete");
+    double caveMinY = 0.0;
+    double caveMaxY = 0.0;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, int> caveEdges;
     for (const auto& part : cave.parts) {
-        if (part.material != "floor") continue;
         for (const auto& vertex : part.vertices) {
-            floorMin = std::min(floorMin, vertex.position.y);
-            floorMax = std::max(floorMax, vertex.position.y);
+            caveMinY = std::min(caveMinY, vertex.position.y);
+            caveMaxY = std::max(caveMaxY, vertex.position.y);
+        }
+        for (std::size_t index = 0; index < part.indices.size(); index += 3) {
+            const auto& a = part.vertices[part.indices[index]].position;
+            const auto& b = part.vertices[part.indices[index + 1]].position;
+            const auto& c = part.vertices[part.indices[index + 2]].position;
+            expect(dungeon_assets::length(dungeon_assets::cross(b - a, c - a)) > 1e-10,
+                   "cave contains a degenerate triangle");
+            const std::uint32_t vertices[3]{part.indices[index], part.indices[index + 1], part.indices[index + 2]};
+            for (int edge = 0; edge < 3; ++edge) {
+                caveEdges[std::minmax(vertices[edge], vertices[(edge + 1) % 3])]++;
+            }
         }
     }
-    expect(floorMax - floorMin > 0.5, "cave floor must be deformed by coherent noise");
+    expect(caveMaxY - caveMinY > 4.0, "cave must have vertical variation");
+    for (const auto& entry : caveEdges) {
+        expect(entry.second <= 2, "cave contains a non-manifold edge");
+    }
     expect(std::abs(findPort(cave, "north").position[2] + 12.0) < 1e-9,
            "cave north port must remain on the assembly boundary");
     expect(std::abs(findPort(cave, "south").position[2] - 12.0) < 1e-9,
